@@ -67,13 +67,14 @@ function Login() {
 
 let started = false
 export default function App() {
-  const { db, sync, ready, hasData } = useStore()
+  const { db, sync, ready, hasData, unreachable } = useStore()
   useEffect(() => { if (!started) { started = true; onSyncError(m => toast.err(m)); void start().then(() => startAutoBackup()) } }, [])
   const route = useRoute()
   const me = currentStaff()
   const [nav, setNav] = useState(false)
   const online = useOnline()
   if (!ready) return <div className="flex min-h-screen items-center justify-center bg-bg text-muted"><Logo size={48} /></div>
+  if (unreachable) return <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-bg p-6 text-center text-muted"><Logo size={48} /><p className="text-lg font-semibold text-text">Cannot reach the shop's database right now</p><p className="max-w-md text-sm">Your shop's data is safe on the server. Check the internet connection. This page tries again by itself every few seconds. If it stays like this, tell your developer.</p><button className="rounded-md bg-accent px-4 py-2 text-on-accent" onClick={() => location.reload()}>Try again now</button></div>
   if (!me) return <><Login /><Toaster /></>
   if (!hasData) return <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-bg text-muted"><Logo size={48} /><p>Loading the shop's data from the central database…</p><Toaster /></div>
   const path = route.split('?')[0]

@@ -43,10 +43,11 @@ let sync: SyncState = { mode: 'local', status: 'local', pending: 0 }
 const subs = new Set<() => void>()
 const rejectListeners = new Set<(msg: string) => void>()
 
-let snapshot = { db, session: null as string | null, sync, ready, loginStaff, hasData: true, shopName: '' }
+let unreachable = false      // hosted site, no server answer and nothing saved here: never show demo data
+let snapshot = { db, session: null as string | null, sync, ready, loginStaff, hasData: true, shopName: '', unreachable }
 function emit() {
   db = { ...applied, drafts }
-  snapshot = { db, session: me?.id ?? null, sync, ready, loginStaff, hasData: mode === 'local' || version > 0, shopName: applied.shop?.name || serverName }
+  snapshot = { db, session: me?.id ?? null, sync, ready, loginStaff, hasData: mode === 'local' || version > 0, shopName: applied.shop?.name || serverName, unreachable }
   subs.forEach(f => f())
 }
 function setSync(p: Partial<SyncState>) { sync = { ...sync, ...p, pending: queue.length }; emit() }
@@ -81,6 +82,13 @@ export async function start() {
   const server = typeof location !== 'undefined' && /^https?:$/.test(location.protocol) ? await hello() : null
   const s = await getMany(['S:base', 'S:queue', 'S:drafts', 'S:me', 'L:base', 'L:queue', 'L:drafts', 'L:me'])
   const hadServer = !!s['S:base']
+  /* On the real website (https, not this computer) a missing server must never turn into demo data:
+     the shop's records live on the server, so wait for it and keep trying. */
+  if (!server && !hadServer && typeof location !== 'undefined' && location.protocol === 'https:' && !/^(localhost|127\.|\[::1\])/.test(location.hostname)) {
+    unreachable = true; ready = true; emit()
+    setInterval(() => { void hello().then(h => { if (h) location.reload() }) }, 5000)
+    return
+  }
   if (server || hadServer) {
     mode = 'server'
     const sb = s['S:base'] as { base: DB; seqs: Seqs; version: number; resetAt: number; serverId: string } | undefined
