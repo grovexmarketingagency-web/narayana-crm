@@ -55,7 +55,9 @@ export interface Alteration {
 }
 export interface PurchaseLine { variantId: string; qty: number; cost: number }
 export interface Purchase { id: string; no: string; supplierId: string; invoiceNo: string; at: string; lines: PurchaseLine[]; total: number; paid: number; payMode: AcctMode }
-export interface StockCount { id: string; startedAt: string; status: 'open' | 'applied' | 'cancelled'; scanned: Record<string, number>; category: string }
+/** a barcode scanned during a count that is not in the system yet (keyed by upper-case barcode on the count) */
+export interface UnknownItem { qty: number; name: string; category: string; mrp: number; cost: number }
+export interface StockCount { id: string; startedAt: string; status: 'open' | 'applied' | 'cancelled'; scanned: Record<string, number>; category: string; unknown?: Record<string, UnknownItem> }
 export type AcctMode = 'cash' | 'bank'
 export interface Expense { id: string; at: string; category: string; amount: number; note: string; mode?: AcctMode }
 export interface Income { id: string; at: string; category: string; amount: number; note: string; mode: AcctMode }

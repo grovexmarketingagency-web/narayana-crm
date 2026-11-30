@@ -1,9 +1,45 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ScanLine } from 'lucide-react'
 import { useStore, api, variantName } from '../lib/store'
-import { dt, inr } from '../lib/format'
-import { Button, Card, Select, Table, Td, Badge, PageHeader, Field, Tabs } from '../components/ui'
+import { dt, inr, localToday, downloadCSV } from '../lib/format'
+import { Button, Card, Input, Select, Table, Td, Badge, PageHeader, Field, Tabs, toast } from '../components/ui'
+import type { StockCount as Count, UnknownItem } from '../lib/types'
 import { VariantSearch } from '../components/VariantSearch'
+
+/* One scanned barcode that is not in the system: type the name and price, then add it as a product with the same barcode. */
+function UnknownRow({ count, code, u, sections }: { count: string; code: string; u: UnknownItem; sections: string[] }) {
+  const [f, setF] = useState({ name: u.name, category: u.category, mrp: u.mrp ? String(u.mrp) : '', cost: u.cost ? String(u.cost) : '', qty: String(u.qty) })
+  useEffect(() => { setF(x => ({ ...x, qty: String(u.qty) })) }, [u.qty])   // scanned again: show the new count
+  const save = (g = f) => api.countUnknownEdit(count, code, { name: g.name, category: g.category, mrp: +g.mrp || 0, cost: +g.cost || 0, qty: Math.max(0, +g.qty || 0) })
+  const set = (k: keyof typeof f, v: string) => setF(x => ({ ...x, [k]: v }))
+  return <tr>
+    <Td className="font-mono text-xs">{code}</Td>
+    <Td><Input value={f.name} onChange={e => set('name', e.target.value)} onBlur={() => save()} placeholder="Product name" className="min-w-[160px]" /></Td>
+    <Td><Select value={f.category} onChange={e => { const g = { ...f, category: e.target.value }; setF(g); save(g) }}><option value="">Section</option>{sections.map(s => <option key={s}>{s}</option>)}</Select></Td>
+    <Td><Input value={f.mrp} inputMode="decimal" onChange={e => set('mrp', e.target.value)} onBlur={() => save()} placeholder="Price" className="w-24" /></Td>
+    <Td><Input value={f.cost} inputMode="decimal" onChange={e => set('cost', e.target.value)} onBlur={() => save()} placeholder="Cost" className="w-24" /></Td>
+    <Td><Input value={f.qty} inputMode="numeric" onChange={e => set('qty', e.target.value)} onBlur={() => save()} className="w-16" /></Td>
+    <Td><Button size="sm" variant="ghost" aria-label="Remove" onClick={() => api.countUnknown(count, code, -u.qty)}>Remove</Button></Td>
+  </tr>
+}
+
+function UnknownList({ cur, sections }: { cur: Count; sections: string[] }) {
+  const entries = Object.entries(cur.unknown || {})
+  if (!entries.length) return null
+  const ready = entries.filter(([, u]) => u.name.trim() && u.mrp > 0)
+  const add = () => {
+    if (!ready.length) return toast.err('Type the name and price for at least one item first')
+    if (api.addUnknownProducts(cur.id, ready.map(([code]) => code))) toast.ok(`Added ${ready.length} products with their own barcodes`)
+  }
+  const csv = () => downloadCSV(`not-in-system-${localToday()}.csv`, [['name', 'category', 'brand', 'unit', 'size', 'colour', 'mrp', 'cost', 'stock', 'sku', 'barcode'],
+    ...entries.map(([code, u]) => [u.name, u.category, '', 'pcs', '', '', u.mrp || '', u.cost || '', u.qty, '', code])])
+  return <Card className="mb-4" title={`Not in system (${entries.length} barcodes)`} action={<div className="flex gap-2"><Button size="sm" onClick={csv}>Download list (CSV)</Button><Button size="sm" variant="primary" onClick={add}>Add {ready.length ? ready.length + ' ' : ''}to products</Button></div>}>
+    <p className="px-4 pt-3 text-xs text-muted">These barcodes were scanned but are not in the system. Type the name and price, then press "Add to products": the product is saved with the same barcode that is on the sticker. Rows without a name and price stay here.</p>
+    <Table head={['Barcode', 'Name', 'Section', 'Price', 'Cost', 'Count', '']}>
+      {entries.map(([code, u]) => <UnknownRow key={code} count={cur.id} code={code} u={u} sections={sections} />)}
+    </Table>
+  </Card>
+}
 
 export default function StockCount() {
   const { db } = useStore()
@@ -24,7 +60,8 @@ export default function StockCount() {
     <PageHeader title={`Counting: ${cur.category || 'Whole shop'}`} sub={`Started ${dt(cur.startedAt)} · ${Object.values(cur.scanned).reduce((s, n) => s + n, 0)} scanned`} actions={<>
       <Button onClick={() => api.finishCount(cur.id, false)}>Cancel count</Button>
       {armed ? <Button variant="danger" onClick={() => { setArmed(false); api.finishCount(cur.id, true) }}>Yes, set stock to counted (unscanned = 0)</Button> : <Button variant="primary" onClick={() => setArmed(true)}>Apply correction</Button>}</>} />
-    <div className="mb-4"><VariantSearch autoFocus onPick={v => api.countScan(cur.id, v.id, 1)} placeholder="Scan each sticker (one scan = one piece)" /></div>
+    <div className="mb-4"><VariantSearch autoFocus onPick={v => api.countScan(cur.id, v.id, 1)} onUnknown={code => { if (api.countUnknown(cur.id, code, 1)) toast.err(`${code} is not in the system. It is added to "Not in system" below.`) }} placeholder="Scan each sticker (one scan = one piece)" /></div>
+    <UnknownList cur={cur} sections={db.shop.sections.map(s => s.name)} />
     <div className="mb-3 grid grid-cols-3 gap-3 text-sm">
       <div className="rounded-md border border-border bg-surface p-3">Missing pieces <b className="num block text-lg text-danger">{rows.filter(r => r.diff < 0).reduce((s, r) => s - r.diff, 0)}</b><span className="text-xs text-muted">{inr(missingValue)} at cost</span></div>
       <div className="rounded-md border border-border bg-surface p-3">Extra pieces <b className="num block text-lg text-warning">{rows.filter(r => r.diff > 0).reduce((s, r) => s + r.diff, 0)}</b></div>

@@ -123,6 +123,46 @@ export const OPS: Defs = {
     pages: ['/stock-count'],
     run(d, a) { const c = d.stockCounts.find(x => x.id === a.id); need(c && c.status === 'open', 'This count is closed'); c.scanned[a.variantId] = r2((c.scanned[a.variantId] || 0) + a.qty); if (c.scanned[a.variantId] <= 0) delete c.scanned[a.variantId] },
   },
+  countUnknown: {
+    pages: ['/stock-count'],
+    run(d, a) {
+      const c = d.stockCounts.find(x => x.id === a.id); need(c && c.status === 'open', 'This count is closed')
+      const key = a.barcode.trim().toUpperCase()
+      need(!d.variants.some(v => v.barcode.toUpperCase() === key), 'This barcode is already in the system')
+      c.unknown ??= {}
+      const u = c.unknown[key] ?? { qty: 0, name: '', category: c.category || '', mrp: 0, cost: 0 }
+      u.qty = r2(u.qty + a.qty)
+      if (u.qty <= 0) delete c.unknown[key]; else c.unknown[key] = u
+    },
+  },
+  countUnknownEdit: {
+    pages: ['/stock-count'],
+    run(d, a) {
+      const c = d.stockCounts.find(x => x.id === a.id); need(c && c.status === 'open', 'This count is closed')
+      const key = a.barcode.trim().toUpperCase(); const u = c.unknown?.[key]; need(u, 'That barcode is not in the list')
+      u.name = a.name.trim(); u.category = a.category; u.mrp = a.mrp; u.cost = a.cost; u.qty = a.qty
+    },
+  },
+  /* turns scanned-but-unknown barcodes into real products that keep their original barcode (the sticker already on the item) */
+  addUnknownProducts: {
+    pages: ['/stock-count'],
+    run(d, a, cx) {
+      const c = d.stockCounts.find(x => x.id === a.id); need(c && c.status === 'open', 'This count is closed')
+      for (const it of a.items) {
+        const key = it.barcode.trim().toUpperCase(); const u = c.unknown?.[key]; need(u, `${key} is not in the list`)
+        need(u.name.trim() && u.mrp > 0, `Enter the name and price for ${key}`)
+        need(!d.variants.some(v => v.barcode.toUpperCase() === key), `${key} is already in the system`)
+        const p = { id: it.productId, name: u.name.trim(), category: u.category || c.category || 'General', hsn: '', gstType: 'garment' as const, unit: 'pcs' as const, createdAt: cx.at }
+        d.products.push(p); ensureSection(d, p.category)
+        d.variants.push({ id: it.variantId, productId: p.id, size: '', colour: '', sku: makeSku(d, p, { size: '', colour: '' }), barcode: key, mrp: u.mrp, cost: u.cost, stock: u.qty, lowAt: d.shop.lowStockDefault, createdAt: cx.at })
+        c.scanned[it.variantId] = u.qty
+        delete c.unknown![key]
+        // new barcodes must never reuse a number that is already printed on a sticker
+        const m = /(\d{6,})$/.exec(key); if (m) { const n = parseInt(m[1], 10) - 300000; if (n > (d.counters.barcode || 0)) d.counters.barcode = n }
+      }
+    },
+    audit: (_d, a) => ['stock count', `Added ${a.items.length} products from scanned barcodes`],
+  },
   finishCount: {
     pages: ['/stock-count'],
     run(d, a) {
