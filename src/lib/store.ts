@@ -310,6 +310,9 @@ export const api = {
   startCount(category: string) { const id = uid(); run('startCount', { id, category }); return id },
   countScan(id: string, variantId: string, qty: number) { run('countScan', { id, variantId, qty }) },
   finishCount(id: string, apply: boolean) { run('finishCount', { id, apply }) },
+  countUnknown(id: string, barcode: string, qty: number) { return run('countUnknown', { id, barcode, qty }) },
+  countUnknownEdit(id: string, barcode: string, f: { name: string; category: string; mrp: number; cost: number; qty: number }) { return run('countUnknownEdit', { id, barcode, ...f }) },
+  addUnknownProducts(id: string, barcodes: string[]) { return run('addUnknownProducts', { id, items: barcodes.map(barcode => ({ barcode, productId: uid(), variantId: uid() })) }) },
   adjustStock(variantId: string, stock: number) { run('adjustStock', { variantId, stock }) },
 
   /* returns & vouchers */
