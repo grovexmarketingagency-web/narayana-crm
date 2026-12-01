@@ -167,9 +167,10 @@ export const OPS: Defs = {
     pages: ['/stock-count'],
     run(d, a) {
       const c = d.stockCounts.find(x => x.id === a.id); need(c && c.status === 'open', 'This count is closed'); c.status = a.apply ? 'applied' : 'cancelled'
-      if (a.apply) d.variants.forEach(v => { const p = d.products.find(x => x.id === v.productId); if (!c.category || p?.category === c.category) v.stock = c.scanned[v.id] || 0 })
+      // onlyScanned: change only the items that were scanned, so a half-finished count can never set the rest of the shop to 0
+      if (a.apply) d.variants.forEach(v => { const p = d.products.find(x => x.id === v.productId); if ((!c.category || p?.category === c.category) && (!a.onlyScanned || c.scanned[v.id] !== undefined)) v.stock = c.scanned[v.id] || 0 })
     },
-    audit: (_d, a) => ['stock count', a.apply ? 'Applied stock count' : 'Cancelled stock count'],
+    audit: (_d, a) => ['stock count', a.apply ? (a.onlyScanned ? 'Applied stock count (scanned items only)' : 'Applied stock count') : 'Cancelled stock count'],
   },
   adjustStock: { pages: ['/products'], run(d, a) { const v = d.variants.find(x => x.id === a.variantId); need(v, 'Item not found'); v.stock = a.stock }, audit: (d, a) => ['stock', `Set stock of ${vName(d, a.variantId)} to ${a.stock}`] },
   doReturn: {

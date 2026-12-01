@@ -48,7 +48,7 @@ export const argsS = {
   addPurchase: z.object({ id, supplierId: id, invoiceNo: text(40), at: iso, lines: z.array(z.object({ variantId: id, qty: qty.refine(n => n > 0), cost: money })).min(1).max(1000), paid: money, payMode: acct }),
   startCount: z.object({ id, category: text(60) }),
   countScan: z.object({ id, variantId: id, qty: signedQty }),
-  finishCount: z.object({ id, apply: z.boolean() }),
+  finishCount: z.object({ id, apply: z.boolean(), onlyScanned: z.boolean().optional() }),
   countUnknown: z.object({ id, barcode: z.string().trim().min(3).max(40), qty: signedQty }),
   countUnknownEdit: z.object({ id, barcode: z.string().trim().min(3).max(40), name: text(120), category: text(60), mrp: money, cost: money, qty: qty }),
   addUnknownProducts: z.object({ id, items: z.array(z.object({ barcode: z.string().trim().min(3).max(40), productId: id, variantId: id })).min(1).max(400) }),

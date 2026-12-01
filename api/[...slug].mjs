@@ -26196,7 +26196,10 @@ var argsS = {
   addPurchase: external_exports.object({ id, supplierId: id, invoiceNo: text(40), at: iso, lines: external_exports.array(external_exports.object({ variantId: id, qty: qty.refine((n) => n > 0), cost: money })).min(1).max(1e3), paid: money, payMode: acct }),
   startCount: external_exports.object({ id, category: text(60) }),
   countScan: external_exports.object({ id, variantId: id, qty: signedQty }),
-  finishCount: external_exports.object({ id, apply: external_exports.boolean() }),
+  finishCount: external_exports.object({ id, apply: external_exports.boolean(), onlyScanned: external_exports.boolean().optional() }),
+  countUnknown: external_exports.object({ id, barcode: external_exports.string().trim().min(3).max(40), qty: signedQty }),
+  countUnknownEdit: external_exports.object({ id, barcode: external_exports.string().trim().min(3).max(40), name: text(120), category: text(60), mrp: money, cost: money, qty }),
+  addUnknownProducts: external_exports.object({ id, items: external_exports.array(external_exports.object({ barcode: external_exports.string().trim().min(3).max(40), productId: id, variantId: id })).min(1).max(400) }),
   adjustStock: external_exports.object({ variantId: id, stock: signedQty }),
   doReturn: external_exports.object({ id, billId: id, lines: external_exports.array(external_exports.object({ variantId: id, qty })).min(1).max(300), refundMode: external_exports.enum(["cash", "credit_note"]) }),
   issueGiftVoucher: external_exports.object({ id, amount: money.refine((n) => n > 0), customerId: id.optional(), note: text(200).optional(), mode: acct }),
@@ -26578,6 +26581,62 @@ var OPS = {
       if (c.scanned[a.variantId] <= 0) delete c.scanned[a.variantId];
     }
   },
+  countUnknown: {
+    pages: ["/stock-count"],
+    run(d, a) {
+      const c = d.stockCounts.find((x) => x.id === a.id);
+      need(c && c.status === "open", "This count is closed");
+      const key2 = a.barcode.trim().toUpperCase();
+      need(!d.variants.some((v) => v.barcode.toUpperCase() === key2), "This barcode is already in the system");
+      c.unknown ??= {};
+      const u = c.unknown[key2] ?? { qty: 0, name: "", category: c.category || "", mrp: 0, cost: 0 };
+      u.qty = r2(u.qty + a.qty);
+      if (u.qty <= 0) delete c.unknown[key2];
+      else c.unknown[key2] = u;
+    }
+  },
+  countUnknownEdit: {
+    pages: ["/stock-count"],
+    run(d, a) {
+      const c = d.stockCounts.find((x) => x.id === a.id);
+      need(c && c.status === "open", "This count is closed");
+      const key2 = a.barcode.trim().toUpperCase();
+      const u = c.unknown?.[key2];
+      need(u, "That barcode is not in the list");
+      u.name = a.name.trim();
+      u.category = a.category;
+      u.mrp = a.mrp;
+      u.cost = a.cost;
+      u.qty = a.qty;
+    }
+  },
+  /* turns scanned-but-unknown barcodes into real products that keep their original barcode (the sticker already on the item) */
+  addUnknownProducts: {
+    pages: ["/stock-count"],
+    run(d, a, cx) {
+      const c = d.stockCounts.find((x) => x.id === a.id);
+      need(c && c.status === "open", "This count is closed");
+      for (const it of a.items) {
+        const key2 = it.barcode.trim().toUpperCase();
+        const u = c.unknown?.[key2];
+        need(u, `${key2} is not in the list`);
+        need(u.name.trim() && u.mrp > 0, `Enter the name and price for ${key2}`);
+        need(!d.variants.some((v) => v.barcode.toUpperCase() === key2), `${key2} is already in the system`);
+        const p = { id: it.productId, name: u.name.trim(), category: u.category || c.category || "General", hsn: "", gstType: "garment", unit: "pcs", createdAt: cx.at };
+        d.products.push(p);
+        ensureSection(d, p.category);
+        d.variants.push({ id: it.variantId, productId: p.id, size: "", colour: "", sku: makeSku(d, p, { size: "", colour: "" }), barcode: key2, mrp: u.mrp, cost: u.cost, stock: u.qty, lowAt: d.shop.lowStockDefault, createdAt: cx.at });
+        c.scanned[it.variantId] = u.qty;
+        delete c.unknown[key2];
+        const m = /(\d{6,})$/.exec(key2);
+        if (m) {
+          const n = parseInt(m[1], 10) - 3e5;
+          if (n > (d.counters.barcode || 0)) d.counters.barcode = n;
+        }
+      }
+    },
+    audit: (_d, a) => ["stock count", `Added ${a.items.length} products from scanned barcodes`]
+  },
   finishCount: {
     pages: ["/stock-count"],
     run(d, a) {
@@ -26586,10 +26645,10 @@ var OPS = {
       c.status = a.apply ? "applied" : "cancelled";
       if (a.apply) d.variants.forEach((v) => {
         const p = d.products.find((x) => x.id === v.productId);
-        if (!c.category || p?.category === c.category) v.stock = c.scanned[v.id] || 0;
+        if ((!c.category || p?.category === c.category) && (!a.onlyScanned || c.scanned[v.id] !== void 0)) v.stock = c.scanned[v.id] || 0;
       });
     },
-    audit: (_d, a) => ["stock count", a.apply ? "Applied stock count" : "Cancelled stock count"]
+    audit: (_d, a) => ["stock count", a.apply ? a.onlyScanned ? "Applied stock count (scanned items only)" : "Applied stock count" : "Cancelled stock count"]
   },
   adjustStock: { pages: ["/products"], run(d, a) {
     const v = d.variants.find((x) => x.id === a.variantId);
