@@ -27360,6 +27360,17 @@ var Engine = class _Engine {
       await this.backup("before restore");
       migrate(db);
       securePins(db);
+      for (const s2 of db.staff) {
+        const cur = this.state.staff.find((x) => x.id === s2.id);
+        if (cur && !s2.pinHash && cur.pinHash) {
+          s2.pinHash = cur.pinHash;
+          if (cur.totpSecret && !s2.totpSecret) {
+            s2.totpSecret = cur.totpSecret;
+            s2.totpLastStep = cur.totpLastStep;
+          }
+        }
+        delete s2.twoStep;
+      }
       if (!db.staff.some((s2) => s2.role === "owner" && s2.active && s2.pinHash)) throw new OpError("The backup has no active owner with a PIN");
       db.audit.unshift({ id: newId(), at: (/* @__PURE__ */ new Date()).toISOString(), staffId, action: "restore", detail: "Restored a full backup on the central database" });
       const v = this.head.version + 1;
