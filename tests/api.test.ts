@@ -163,6 +163,18 @@ describe('backup and restore', () => {
     expect((await c.call('/changes?since=' + before)).body.full).toBe(true)
     expect((await c.call('/backups')).body.some((b: { reason: string }) => b.reason === 'before restore')).toBe(true)
   })
+  it('restores the "Download full backup" file a counter saves (it has no PINs) and everyone keeps their PIN', async () => {
+    const c = counter(srv.url); expect((await c.login('s1', '1234')).status).toBe(200)
+    // what the counter holds and downloads: staff without PIN hashes
+    const recs = (await c.call('/changes?since=0')).body.changes as { c: string; d: Record<string, unknown> }[]
+    const staff = recs.filter(r => r.c === 'staff').map(r => r.d)
+    expect(staff.every(s => !('pinHash' in s) && !('pin' in s))).toBe(true)
+    const file = { ...JSON.parse(JSON.stringify(srv.engine.state)), staff }
+    const r = await c.call('/restore', { data: file }); expect(r.status).toBe(200)
+    const again = counter(srv.url)
+    expect((await again.login('s1', '1234')).status).toBe(200)
+    expect((await again.login('s3', '1111')).status).toBe(200)
+  })
 })
 
 describe('durability', () => {

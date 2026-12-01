@@ -228,6 +228,12 @@ export class Engine {
     return this.exclusive(async () => {
       await this.backup('before restore')
       migrate(db); securePins(db)
+      // a "Download full backup" file from a counter has no PINs (counters never see them): keep each person's current PIN and two-step login
+      for (const s of db.staff) {
+        const cur = this.state.staff.find(x => x.id === s.id)
+        if (cur && !s.pinHash && cur.pinHash) { s.pinHash = cur.pinHash; if (cur.totpSecret && !s.totpSecret) { s.totpSecret = cur.totpSecret; s.totpLastStep = cur.totpLastStep } }
+        delete s.twoStep
+      }
       if (!db.staff.some(s => s.role === 'owner' && s.active && s.pinHash)) throw new OpError('The backup has no active owner with a PIN')
       db.audit.unshift({ id: newId(), at: new Date().toISOString(), staffId, action: 'restore', detail: 'Restored a full backup on the central database' })
       const v = this.head.version + 1
