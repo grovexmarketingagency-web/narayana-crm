@@ -55,11 +55,19 @@ export default function StockCount() {
   const scope = db.variants.filter(v => { const p = db.products.find(x => x.id === v.productId); return !cur.category || p?.category === cur.category })
   const rows = scope.map(v => ({ v, sys: v.stock, got: cur.scanned[v.id] || 0 })).map(r => ({ ...r, diff: Math.round((r.got - r.sys) * 100) / 100 }))
   const shown = view === 'diff' ? rows.filter(r => r.diff !== 0) : rows
+  const zeroed = rows.filter(r => r.got === 0 && r.sys !== 0).length
   const missingValue = rows.filter(r => r.diff < 0).reduce((s, r) => s + -r.diff * r.v.cost, 0)
   return <>
     <PageHeader title={`Counting: ${cur.category || 'Whole shop'}`} sub={`Started ${dt(cur.startedAt)} · ${Object.values(cur.scanned).reduce((s, n) => s + n, 0)} scanned`} actions={<>
       <Button onClick={() => api.finishCount(cur.id, false)}>Cancel count</Button>
-      {armed ? <Button variant="danger" onClick={() => { setArmed(false); api.finishCount(cur.id, true) }}>Yes, set stock to counted (unscanned = 0)</Button> : <Button variant="primary" onClick={() => setArmed(true)}>Apply correction</Button>}</>} />
+      {!armed && <Button variant="primary" onClick={() => setArmed(true)}>Apply correction</Button>}</>} />
+    {armed && <Card className="mb-4 border-warning p-4">
+      <p className="text-sm"><b>{zeroed} items</b> in {cur.category || 'the whole shop'} were not scanned. Choose how to save:</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="primary" onClick={() => { setArmed(false); api.finishCount(cur.id, true, true) }}>Update only the {Object.keys(cur.scanned).length} scanned items</Button>
+        <Button variant="danger" onClick={() => { if (zeroed === 0 || window.confirm(`Set ${zeroed} unscanned items to 0 stock? Only do this if you really counted every shelf.`)) { setArmed(false); api.finishCount(cur.id, true) } }}>Set unscanned items to 0</Button>
+        <Button onClick={() => setArmed(false)}>Back to counting</Button>
+      </div></Card>}
     <div className="mb-4"><VariantSearch autoFocus onPick={v => api.countScan(cur.id, v.id, 1)} onUnknown={code => { if (api.countUnknown(cur.id, code, 1)) toast.err(`${code} is not in the system. It is added to "Not in system" below.`) }} placeholder="Scan each sticker (one scan = one piece)" /></div>
     <UnknownList cur={cur} sections={db.shop.sections.map(s => s.name)} />
     <div className="mb-3 grid grid-cols-3 gap-3 text-sm">

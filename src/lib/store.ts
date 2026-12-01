@@ -309,7 +309,7 @@ export const api = {
   addPurchase(p: Omit<Purchase, 'id' | 'no' | 'total'>, id = uid()) { return run('addPurchase', { id, supplierId: p.supplierId, invoiceNo: p.invoiceNo, at: p.at, lines: p.lines, paid: p.paid, payMode: p.payMode }) },
   startCount(category: string) { const id = uid(); run('startCount', { id, category }); return id },
   countScan(id: string, variantId: string, qty: number) { run('countScan', { id, variantId, qty }) },
-  finishCount(id: string, apply: boolean) { run('finishCount', { id, apply }) },
+  finishCount(id: string, apply: boolean, onlyScanned = false) { run('finishCount', { id, apply, onlyScanned }) },
   countUnknown(id: string, barcode: string, qty: number) { return run('countUnknown', { id, barcode, qty }) },
   countUnknownEdit(id: string, barcode: string, f: { name: string; category: string; mrp: number; cost: number; qty: number }) { return run('countUnknownEdit', { id, barcode, ...f }) },
   addUnknownProducts(id: string, barcodes: string[]) { return run('addUnknownProducts', { id, items: barcodes.map(barcode => ({ barcode, productId: uid(), variantId: uid() })) }) },
