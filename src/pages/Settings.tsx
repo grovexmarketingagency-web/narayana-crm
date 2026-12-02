@@ -28,11 +28,11 @@ export default function SettingsPage() {
   return <>
     <PageHeader title="Settings & staff" />
     <Tabs value={tab} onChange={setTab} items={[{ id: 'shop', label: 'Shop & bill' }, { id: 'sections', label: 'Sections' }, { id: 'gst', label: 'Loyalty & opening balances' }, { id: 'staff', label: 'Staff & PINs' }, { id: 'perm', label: 'Role permissions' }, { id: 'log', label: 'Change history' }, { id: 'data', label: 'Backup & export' }]} />
-    {tab === 'shop' && <Card className="max-w-3xl p-5"><div className="grid gap-3 sm:grid-cols-2">
+    {tab === 'shop' && <Card className="max-w-3xl p-5"><div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <Field label="Shop name"><Input value={shop.name} onChange={e => set('name', e.target.value)} /></Field><Field label="Tagline"><Input value={shop.tagline} onChange={e => set('tagline', e.target.value)} /></Field>
       <Field label="Address" className="sm:col-span-2"><Input value={shop.address} onChange={e => set('address', e.target.value)} /></Field>
       <Field label="Phone"><Input value={shop.phone} onChange={e => set('phone', e.target.value)} /></Field><div />
-      <Field label="Logo (printed on the bill)" className="sm:col-span-2" hint="Any picture. It is made black & white so it prints clearly."><div className="flex items-center gap-3">{shop.logo && <img src={shop.logo} alt="" className="h-14 rounded border border-border bg-white p-1" />}
+      <Field label="Logo (printed on the bill)" className="sm:col-span-2" hint="Any picture. It is made black & white so it prints clearly."><div className="flex flex-wrap items-center gap-3">{shop.logo && <img src={shop.logo} alt="" className="h-14 rounded border border-border bg-white p-1" />}
         <input type="file" accept="image/*" onChange={async e => { const f = e.target.files?.[0]; if (f) { try { set('logo', await toLogo(f)) } catch { toast.err('Could not read that picture') } } e.target.value = '' }} />{shop.logo && <Button onClick={() => setShop({ ...shop, logo: undefined })}>Remove</Button>}</div></Field>
       <Field label="State"><Input value={shop.stateName} onChange={e => set('stateName', e.target.value)} /></Field>
       <Field label="Screen & bill language" hint="Menu, billing buttons and the printed bill. First draft: please have staff check the words."><Select value={shop.language} onChange={e => set('language', e.target.value)}><option value="en">English</option><option value="ml">മലയാളം (Malayalam)</option><option value="ta">தமிழ் (Tamil)</option></Select></Field>
@@ -41,7 +41,7 @@ export default function SettingsPage() {
       <Field label="Bill footer" className="sm:col-span-2"><Textarea rows={2} value={shop.billFooter} onChange={e => set('billFooter', e.target.value)} /></Field>
     </div><Button variant="primary" className="mt-4" onClick={save}>Save</Button></Card>}
     {tab === 'sections' && <SectionsTab />}
-    {tab === 'gst' && <Card className="max-w-3xl p-5"><div className="grid gap-3 sm:grid-cols-3">
+    {tab === 'gst' && <Card className="max-w-3xl p-5"><div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <Field label="Loyalty points per ₹100"><Input type="number" value={shop.pointsPer100} onChange={e => set('pointsPer100', +e.target.value)} /></Field>
       <Field label="Value of 1 point (₹)"><Input type="number" step="0.1" value={shop.pointValue} onChange={e => set('pointValue', +e.target.value)} /></Field>
       <Field label="Default low-stock alert"><Input type="number" value={shop.lowStockDefault} onChange={e => set('lowStockDefault', +e.target.value)} /></Field>
@@ -67,7 +67,7 @@ export default function SettingsPage() {
         {storeMode() === 'local' && <Button variant="danger" onClick={() => { setFreshPin(''); setFresh(true) }}><RotateCcw size={16} />Start fresh (remove demo data)</Button>}
         <Button variant="danger" onClick={() => setReset(true)}><RotateCcw size={16} />Reset to demo data</Button></div></Card>}
     <Modal open={!!st} onClose={() => setSt(null)} title="Staff member" footer={<><Button onClick={() => setSt(null)}>Cancel</Button><Button variant="primary" onClick={() => { const isNew = !db.staff.some(s => s.id === st?.id); if (!st?.name.trim()) return toast.err('Give the staff member a name'); if ((isNew || st.pin) && !/^\d{4,6}$/.test(st.pin || '')) return toast.err(isNew ? 'A new staff member needs a 4–6 digit PIN' : 'PIN must be 4–6 digits (or leave it empty to keep the old one)'); if (st.pin && db.staff.some(s => s.pin && s.pin === st.pin && s.id !== st.id)) return toast.err('That PIN is already used'); if (api.saveStaff(st)) setSt(null) }}>Save</Button></>}>
-      {st && <div className="grid gap-3 sm:grid-cols-2"><Field label="Name"><Input value={st.name} onChange={e => setSt({ ...st, name: e.target.value })} /></Field>
+      {st && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Field label="Name"><Input value={st.name} onChange={e => setSt({ ...st, name: e.target.value })} /></Field>
         <Field label="Role"><Select value={st.role} onChange={e => setSt({ ...st, role: e.target.value as Staff['role'] })}><option value="owner">Owner</option><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="accountant">Accountant (read-only)</option></Select></Field>
         <Field label={db.staff.some(s => s.id === st.id) ? 'New PIN (leave empty to keep the current one)' : 'PIN (4–6 digits)'}><Input inputMode="numeric" value={st.pin || ''} onChange={e => setSt({ ...st, pin: e.target.value.replace(/\D/g, '').slice(0, 6) })} /></Field>
         <Field label="Max discount without owner PIN (%)"><Input type="number" value={st.maxDiscountPct} onChange={e => setSt({ ...st, maxDiscountPct: +e.target.value })} /></Field>

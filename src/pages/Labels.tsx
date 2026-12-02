@@ -74,7 +74,7 @@ export default function Labels() {
         {!pur && <div className="border-b border-border p-4"><div className="mb-2 text-sm font-medium text-muted">1. Pick a section</div>
           <div className="flex flex-wrap gap-2">{['', ...secs].map(x => <button key={x || 'all'} onClick={() => { setSec(x); setPid(''); setCopies({}) }} aria-pressed={sec === x}
             className={`rounded-md border px-3 py-2 text-sm ${sec === x ? 'border-accent bg-accent text-on-accent' : 'border-border hover:bg-surface-2'}`}>{x || 'All sections'}<span className="ml-1.5 text-xs opacity-75">{x ? db.variants.filter(v => secOf(v.productId) === x).length : db.variants.length}</span></button>)}</div></div>}
-        <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 border-b border-border p-4 sm:grid-cols-2">
           {!pur && <Field label="2. Product (optional)"><Select value={pid} onChange={e => setPid(e.target.value)}><option value="">{sec ? `Everything in ${sec}` : 'All products'}</option>{db.products.filter(p => !sec || p.category === sec).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>}
           <Field label="Paper"><Select value={layout} onChange={e => setLayout(e.target.value as 'roll' | 'roll2' | 'a4')}><option value="roll2">Label roll 40 × 25 mm, 2 across (TSC)</option><option value="roll">Label roll 50 × 25 mm</option><option value="a4">A4 sticker sheet (3 × 8)</option></Select></Field>
           {two && <Field label="Move print sideways, mm (− = left, + = right)"><Input type="number" min={-8} max={5} step={0.5} value={shift} onChange={e => setShift(Math.max(-8, Math.min(5, Number(e.target.value) || 0)))} /></Field>}
