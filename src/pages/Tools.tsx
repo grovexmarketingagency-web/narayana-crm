@@ -44,7 +44,7 @@ function GstCalc() {
   const rate = gstRateFor(db.shop, type, mode === 'incl' ? p : p * (1 + db.shop.garmentLow / 100))
   const taxable = mode === 'incl' ? r2(p / (1 + rate / 100)) : p
   const tax = r2(taxable * rate / 100); const total = r2(taxable + tax)
-  return <Card className="max-w-xl p-5"><div className="grid gap-3 sm:grid-cols-3">
+  return <Card className="max-w-xl p-5"><div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
     <Field label="Price per piece (₹)"><Input type="number" min={0} value={price} onChange={e => setPrice(e.target.value)} /></Field>
     <Field label="Item"><Select value={type} onChange={e => setType(e.target.value as GstType)}><option value="garment">Readymade garment</option><option value="fabric">Fabric / saree / cloth</option><option value="other">Other</option></Select></Field>
     <Field label="Price is"><Select value={mode} onChange={e => setMode(e.target.value as 'incl' | 'excl')}><option value="incl">GST included</option><option value="excl">before GST</option></Select></Field></div>
@@ -81,7 +81,7 @@ function Margin() {
   const target = c * (1 + (+want || 0) / 100)          // what the shop should keep per piece
   const priceAt = (r: number) => Math.ceil(target * (1 + r / 100) / 10) * 10 - 1   // rounded to end in 9
   const low = priceAt(gstRateFor(db.shop, type, 0)); const suggested = gstRateFor(db.shop, type, low) === gstRateFor(db.shop, type, 0) ? low : priceAt(gstRateFor(db.shop, type, low))
-  return <Card className="max-w-xl p-5"><div className="grid gap-3 sm:grid-cols-3">
+  return <Card className="max-w-xl p-5"><div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
     <Field label="Cost price (₹)"><Input type="number" value={cost} onChange={e => setCost(e.target.value)} /></Field>
     <Field label="Selling price, MRP (₹)"><Input type="number" value={mrp} onChange={e => setMrp(e.target.value)} /></Field>
     <Field label="Item"><Select value={type} onChange={e => setType(e.target.value as GstType)}><option value="garment">Garment</option><option value="fabric">Fabric</option><option value="other">Other</option></Select></Field></div>

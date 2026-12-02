@@ -24,7 +24,7 @@ export default function Purchases() {
         <Td><Button size="sm" variant="ghost" onClick={() => go('/labels?pur=' + p.id)}><Tag size={14} />Labels</Button></Td></tr>)}</Table></Card>
     <Modal open={open} onClose={() => setOpen(false)} wide title="New purchase" footer={<><span className="mr-auto self-center text-sm">Total cost <b className="num">{inr(total)}</b></span><Button onClick={() => setOpen(false)}>Cancel</Button>
       <Button variant="primary" disabled={!lines.length || !sup} onClick={() => { const id = uid(); api.addPurchase({ supplierId: sup, invoiceNo: inv, at: new Date(date + 'T12:00:00').toISOString(), lines: lines.filter(l => l.qty > 0), paid: paid === '' ? total : Math.max(0, +paid), payMode: mode }, id); toast.ok('Stock added'); setOpen(false); go('/labels?pur=' + id) }}>Save, add stock & print labels</Button></>}>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Supplier"><Select value={sup} onChange={e => setSup(e.target.value)}>{db.suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
         <Field label="Supplier invoice no."><Input value={inv} onChange={e => setInv(e.target.value)} /></Field>
         <Field label="Date"><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
