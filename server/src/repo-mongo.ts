@@ -14,8 +14,9 @@ type SessDoc = { _id: string; staffId: string; exp: Date }
 type BackupDoc = BackupRow & { _id: string; gz: Binary }
 
 const noTransactions = (e: unknown) => {
-  const err = e as { code?: number; message?: string }
-  return err.code === 20 || /replica set|Transaction numbers|transactions are not supported/i.test(err.message || '')
+  // driver 7 wraps the server's "Transaction numbers…" (code 20) in a "does not support retryable writes" error
+  const err = e as { code?: number; message?: string; errorResponse?: { originalError?: { code?: number } } }
+  return err.code === 20 || err.errorResponse?.originalError?.code === 20 || /replica set|Transaction numbers|transactions are not supported|does not support retryable writes/i.test(err.message || '')
 }
 
 export class MongoRepo implements Repo {
