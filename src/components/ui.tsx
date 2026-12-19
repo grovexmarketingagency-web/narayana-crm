@@ -81,7 +81,7 @@ let pushT: (t: Omit<T, 'id'>) => void = () => {}
 export const toast = { ok: (msg: string) => pushT({ msg, tone: 'success' }), err: (msg: string) => pushT({ msg, tone: 'error' }) }
 export function Toaster() {
   const [list, set] = useState<T[]>([])
-  useEffect(() => { pushT = t => { const id = Date.now() + Math.random(); set(l => [...l, { ...t, id }]); setTimeout(() => set(l => l.filter(x => x.id !== id)), 3200) } }, [])
+  useEffect(() => { pushT = t => { const id = Date.now() + Math.random(); set(l => [...l, { ...t, id }]); setTimeout(() => set(l => l.filter(x => x.id !== id)), Math.min(10000, Math.max(3200, t.msg.length * 50))) } }, [])
   return <div className="no-print pointer-events-none fixed bottom-4 right-4 z-[60] flex flex-col gap-2" aria-live="polite">
     {list.map(t => <div key={t.id} className={`rounded-md px-4 py-2.5 text-sm text-white shadow-lg ${t.tone === 'success' ? 'bg-success' : 'bg-danger'}`}>{t.msg}</div>)}
   </div>

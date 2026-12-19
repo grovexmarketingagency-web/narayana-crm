@@ -81,7 +81,7 @@ export function BillView({ id }: { id: string }) {
       <Button onClick={() => go('/bills')}><ArrowLeft size={16} />Back</Button>
       <a href={wa} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-2"><MessageCircle size={16} />Send on WhatsApp</a>
       <Button onClick={() => { if (!blockedDownload(toast.err)) billPDF(db, b) }}><FileText size={16} />PDF</Button>
-      <Button variant="primary" onClick={() => printPage(toast.err)}><Printer size={16} />Print ({db.shop.printerWidth} mm)</Button>
+      <Button variant="primary" onClick={() => printPage(toast.err, 'bill')}><Printer size={16} />Print ({db.shop.printerWidth} mm)</Button>
       <Button variant="primary" onClick={() => go('/billing')}>Next bill</Button></>} />
     {isPending(b.id) && <p className="no-print mb-3 rounded-md bg-warning/10 p-3 text-sm text-warning">Saved on this counter. Waiting for the central database to confirm it, so the bill number can still change. Wait for this note to go before printing, or print and write the final number on the copy later.</p>}
     <div className="print-area rounded-lg border border-border bg-white py-4 shadow-sm sm:mx-auto sm:w-fit"><Receipt b={b} /></div>

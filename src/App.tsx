@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Calculator, Landmark, DatabaseBackup, Cloud, CloudOff, HardDrive, LayoutDashboard, ShoppingCart, ReceiptText, Users, Wallet, Scissors, Undo2, Package, QrCode, Truck, ScanLine, Building2, Tag, BadgeIndianRupee, Receipt, BarChart3, Settings, LogOut, Menu, Wifi, WifiOff } from 'lucide-react'
+import { Calculator, Landmark, DatabaseBackup, Cloud, CloudOff, HardDrive, LayoutDashboard, ShoppingCart, ReceiptText, Users, Wallet, Scissors, Undo2, Package, QrCode, Truck, ScanLine, Building2, Tag, BadgeIndianRupee, Receipt, BarChart3, Settings, LogOut, Menu, Wifi, WifiOff, Printer } from 'lucide-react'
 import { useStore, api, currentStaff, start, onSyncError } from './lib/store'
 import { startAutoBackup } from './lib/backup'
 import Accounts from './pages/Accounts'
@@ -29,6 +29,8 @@ import SettingsPage from './pages/Settings'
 import { useOnline } from './lib/useOnline'
 import { inFrame } from './lib/format'
 import { tr } from './lib/i18n'
+import { usePrinterRole } from './lib/usePrinterRole'
+import { ROLE_LABEL } from './lib/printers'
 
 const ICONS: Record<string, typeof LayoutDashboard> = { '/': LayoutDashboard, '/billing': ShoppingCart, '/bills': ReceiptText, '/customers': Users, '/credit': Wallet, '/alterations': Scissors,
   '/returns': Undo2, '/products': Package, '/labels': QrCode, '/purchases': Truck, '/stock-count': ScanLine, '/suppliers': Building2, '/offers': Tag, '/salesmen': BadgeIndianRupee,
@@ -73,6 +75,7 @@ export default function App() {
   const me = currentStaff()
   const [nav, setNav] = useState(false)
   const online = useOnline()
+  const printer = usePrinterRole()
   if (!ready) return <div className="flex min-h-screen items-center justify-center bg-bg text-muted"><Logo size={48} /></div>
   if (unreachable) return <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-bg p-6 text-center text-muted"><Logo size={48} /><p className="text-lg font-semibold text-text">Cannot reach the shop's database right now</p><p className="max-w-md text-sm">Your shop's data is safe on the server. Check the internet connection. This page tries again by itself every few seconds. If it stays like this, tell your developer.</p><button className="rounded-md bg-accent px-4 py-2 text-on-accent" onClick={() => location.reload()}>Try again now</button></div>
   if (!me) return <><Login /><Toaster /></>
@@ -110,6 +113,7 @@ export default function App() {
         <button className="rounded p-1.5 hover:bg-surface-2 lg:hidden" onClick={() => setNav(true)} aria-label="Open menu"><Menu size={20} /></button>
         <div className="truncate text-sm text-muted">{db.shop.name} · {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <div className="ml-auto flex items-center gap-3">
+          {printer !== 'both' && <a href="#/settings" className="hidden items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs text-muted hover:bg-surface-2 md:flex" title="Which printer this window prints to. Change in Settings → Shop & bill."><Printer size={14} />{ROLE_LABEL[printer]}</a>}
           {sync.mode === 'server'
             ? <span className={`flex items-center gap-1.5 text-xs ${sync.status === 'synced' ? 'text-success' : 'text-warning'}`} title={`Central database: ${sync.server}`}>{sync.status === 'synced' ? <Cloud size={14} /> : <CloudOff size={14} />}{sync.status === 'synced' ? 'Central database · saved' : sync.status === 'offline' ? `Server unreachable · ${sync.pending} changes waiting` : `Saving ${sync.pending}…`}</span>
             : <span className={`flex items-center gap-1.5 text-xs ${online ? 'text-muted' : 'text-warning'}`} title="No central server found. Data is saved on this computer and billing works offline.">{online ? <HardDrive size={14} /> : <WifiOff size={14} />}{online ? 'Saved on this computer' : 'Offline · billing continues'}</span>}

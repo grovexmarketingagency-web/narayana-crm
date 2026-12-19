@@ -1,3 +1,4 @@
+import { wrongPrinter, type PrintJob } from './printers'
 export const inr = (n: number, dp = 0) =>
   (n < 0 ? '−₹' : '₹') + (Math.round(Math.abs(n) * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp === 0 ? 0 : 2 })
 export const inr2 = (n: number) => inr(n, 2)
@@ -19,7 +20,10 @@ export function downloadCSV(name: string, rows: (string | number)[][]) {
 }
 
 export const inFrame = (() => { try { return window.self !== window.top } catch { return true } })()
-export function printPage(notify?: (m: string) => void) {
-  if (inFrame) { notify?.('This preview cannot open the print dialog. Printing works in the app on the shop computer.'); return }
-  window.print()
+/** prints the .print-area; with a job, refuses when this window is set up for the other printer (see printers.ts) */
+export function printPage(notify?: (m: string) => void, job?: PrintJob): boolean {
+  if (inFrame) { notify?.('This preview cannot open the print dialog. Printing works in the app on the shop computer.'); return false }
+  const wrong = job ? wrongPrinter(job) : null
+  if (wrong) { notify?.(wrong); return false }
+  window.print(); return true
 }

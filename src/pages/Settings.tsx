@@ -7,6 +7,8 @@ import { Button, Card, Input, Select, Table, Td, Badge, PageHeader, Field, Modal
 import type { Staff, Shop, Role } from '../lib/types'
 import { PAGES, ROLES } from '../lib/access'
 import { freeSectionCode } from '../lib/codes'
+import { setPrinterRole, ROLE_LABEL, type PrinterRole } from '../lib/printers'
+import { usePrinterRole } from '../lib/usePrinterRole'
 
 /** shrink a picture to 360 px wide and make it black & white, so it stays small and prints well on a thermal bill */
 async function toLogo(f: File): Promise<string> {
@@ -40,6 +42,7 @@ export default function SettingsPage() {
       <Field label="Label code"><Select value={shop.labelCode} onChange={e => set('labelCode', e.target.value)}><option value="barcode">Barcode (Code 128, any scanner gun)</option><option value="qr">QR code</option></Select></Field>
       <Field label="Bill footer" className="sm:col-span-2"><Textarea rows={2} value={shop.billFooter} onChange={e => set('billFooter', e.target.value)} /></Field>
     </div><Button variant="primary" className="mt-4" onClick={save}>Save</Button></Card>}
+    {tab === 'shop' && <PrinterCard />}
     {tab === 'sections' && <SectionsTab />}
     {tab === 'gst' && <Card className="max-w-3xl p-5"><div className="grid gap-3 sm:grid-cols-3">
       <Field label="Loyalty points per ₹100"><Input type="number" value={shop.pointsPer100} onChange={e => set('pointsPer100', +e.target.value)} /></Field>
@@ -140,4 +143,21 @@ function SectionsTab() {
       <Button size="sm" className="mt-2" disabled={!paste.trim()} onClick={addList}>Add these to the list</Button></div>
     <div className="mt-5 flex items-center gap-3 border-t border-border pt-4"><Button variant="primary" disabled={!dirty || busy} onClick={save}>Save sections</Button>{dirty && <span className="text-xs text-warning">Not saved yet</span>}</div>
   </Card>
+}
+
+/** which printer this window sends prints to; saved in this browser window only, not for the whole shop */
+function PrinterCard() {
+  const role = usePrinterRole()
+  const opts: { id: PrinterRole; hint: string }[] = [
+    { id: 'bills', hint: 'Bills and alteration slips print here (straight to the bill printer). Label printing is blocked, so barcodes can never come out on the bill printer.' },
+    { id: 'labels', hint: 'Barcode labels print here (choose the label printer in the print box once). Bill printing is blocked.' },
+    { id: 'both', hint: 'Prints everything to whichever printer Chrome uses. Only for a computer with one printer.' },
+  ]
+  return <Card className="mt-4 max-w-3xl" title="Printer for this window"><div className="p-5">
+    <p className="mb-3 text-sm text-muted">Saved on this computer for this window only. The desktop shortcuts made by <code>printer-shortcuts.bat</code> set it by themselves: "Narayana Billing" = bill printer, "Narayana Labels" = label printer.</p>
+    <div className="grid gap-2" role="radiogroup" aria-label="Printer for this window">{opts.map(o =>
+      <button key={o.id} role="radio" aria-checked={role === o.id} onClick={() => { setPrinterRole(o.id); toast.ok('This window: ' + ROLE_LABEL[o.id]) }}
+        className={`rounded-md border px-3 py-2.5 text-left text-sm ${role === o.id ? 'border-accent bg-accent/10' : 'border-border hover:bg-surface-2'}`}>
+        <div className={`font-medium ${role === o.id ? 'text-accent' : ''}`}>{ROLE_LABEL[o.id]}</div><div className="text-xs text-muted">{o.hint}</div></button>)}</div>
+  </div></Card>
 }
