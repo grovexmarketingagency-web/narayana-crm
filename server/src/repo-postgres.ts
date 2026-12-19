@@ -65,10 +65,11 @@ export class PostgresRepo implements Repo {
         CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, exp BIGINT NOT NULL);
         CREATE INDEX IF NOT EXISTS sessions_staff ON sessions (staff_id);
         CREATE TABLE IF NOT EXISTS backups (name TEXT PRIMARY KEY, at TEXT NOT NULL, v BIGINT NOT NULL, size BIGINT NOT NULL, reason TEXT NOT NULL, gz BYTEA NOT NULL);
+        CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS rate_hits (k TEXT NOT NULL, at BIGINT NOT NULL);
         CREATE INDEX IF NOT EXISTS rate_hits_k ON rate_hits (k, at);
         ALTER TABLE head ENABLE ROW LEVEL SECURITY; ALTER TABLE records ENABLE ROW LEVEL SECURITY; ALTER TABLE oplog ENABLE ROW LEVEL SECURITY;
-        ALTER TABLE sessions ENABLE ROW LEVEL SECURITY; ALTER TABLE backups ENABLE ROW LEVEL SECURITY; ALTER TABLE rate_hits ENABLE ROW LEVEL SECURITY;`)
+        ALTER TABLE sessions ENABLE ROW LEVEL SECURITY; ALTER TABLE backups ENABLE ROW LEVEL SECURITY; ALTER TABLE rate_hits ENABLE ROW LEVEL SECURITY; ALTER TABLE kv ENABLE ROW LEVEL SECURITY;`)
     })
   }
   async head(): Promise<Head | null> {
@@ -123,6 +124,11 @@ export class PostgresRepo implements Repo {
     return (await this.q.query('SELECT name, at, v, size, reason FROM backups ORDER BY at DESC')).rows.map(r => ({ name: String(r.name), at: String(r.at), v: Number(r.v), size: Number(r.size), reason: String(r.reason) }))
   }
   async getBackup(name: string) { const r = (await this.q.query('SELECT gz FROM backups WHERE name = $1', [name])).rows[0]; return r ? (r.gz as Buffer) : null }
+  async getKV(key: string) { const r = (await this.q.query('SELECT v FROM kv WHERE k = $1', [key])).rows[0]; return r ? String(r.v) : null }
+  async putKV(key: string, value: string | null) {
+    if (value === null) await this.q.query('DELETE FROM kv WHERE k = $1', [key])
+    else await this.q.query('INSERT INTO kv (k, v) VALUES ($1, $2) ON CONFLICT (k) DO UPDATE SET v = excluded.v', [key, value])
+  }
   async purge(now: number) {
     await this.q.query('DELETE FROM sessions WHERE exp < $1', [now])
     await this.q.query('DELETE FROM oplog WHERE saved < $1', [now - OPLOG_DAYS * 86400e3])

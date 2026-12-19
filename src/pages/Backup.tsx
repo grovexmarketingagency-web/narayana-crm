@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, Upload, FileSpreadsheet, FileText, FolderOpen, ShieldCheck, Server, History } from 'lucide-react'
-import { useStore, api, serverApi } from '../lib/store'
+import { Download, Upload, FileSpreadsheet, FileText, FolderOpen, ShieldCheck, Server, History, Cloud } from 'lucide-react'
+import { useStore, api, serverApi, currentStaff, type DriveStatus } from '../lib/store'
 import { tallyXml } from '../lib/tally'
 import { dayKey, localToday, dt } from '../lib/format'
 import { exportsFor } from '../lib/exports'
@@ -14,6 +14,7 @@ function Row({ title, sub, tags, children }: { title: string; sub: string; tags:
     <div className="flex flex-wrap gap-2">{children}</div></div>
 }
 function saveFile(name: string, text: string, type: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000) }
+const confirmDisconnect = () => window.confirm('Stop copying backups to Google Drive? Files already in Drive stay there.')
 function saveText(name: string, text: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000) }
 
 export default function Backup() {
@@ -24,11 +25,20 @@ export default function Backup() {
   const [srv, setSrv] = useState<{ file: string; size: number; at: string }[]>([])
   const [health, setHealth] = useState<Awaited<ReturnType<typeof serverApi.health>> | null>(null)
   const [restore, setRestore] = useState<{ label: string; text: string } | null>(null)
+  const [drive, setDrive] = useState<DriveStatus | null>(null); const [driveBusy, setDriveBusy] = useState(false)
+  const isOwner = currentStaff()?.role === 'owner'
   const file = useRef<HTMLInputElement>(null)
+  useEffect(() => {   // back from Google's permission screen
+    const r = new URLSearchParams(location.search).get('drive'); if (!r) return
+    const msg: Record<string, [boolean, string]> = { connected: [true, 'Google Drive connected. The first backup copy is in the folder "Narayana CRM backups".'], cancelled: [false, 'Google Drive was not connected (cancelled on Google\'s screen).'],
+      expired: [false, 'That took too long or you are not logged in as the owner. Press Connect Google Drive again.'], failed: [false, 'Google Drive could not be connected. See the message on this screen, or try again.'] }
+    const [good, text] = msg[r] ?? [false, 'Google Drive: ' + r]; good ? toast.ok(text) : toast.err(text)
+    try { history.replaceState(null, '', location.pathname + location.hash) } catch { /* sandboxed */ }
+  }, [])
   const refresh = async () => {
     setSnaps(await listSnaps()); setLast(await lastBackup())
     const h = await getFolder(); setFolder(h?.name); setFolderOk(h ? await folderReady(h) : false)
-    if (sync.mode === 'server') { try { setSrv(await serverApi.listBackups()); setHealth(await serverApi.health()) } catch { /* */ } }
+    if (sync.mode === 'server') { try { setSrv(await serverApi.listBackups()); setHealth(await serverApi.health()); setDrive(await serverApi.drive()) } catch { /* */ } }
   }
   useEffect(() => { void refresh() }, [sync.mode])
   const ex = (fn: () => void) => { if (!blockedDownload(toast.err)) { try { fn() } catch (e) { toast.err(String((e as Error).message)) } } }
@@ -52,12 +62,34 @@ export default function Backup() {
     </Card>
 
     {health && <Card className="mt-4" title="Where your data is kept"><div className="space-y-2 p-5 text-sm">
-      {(health.backupLate || health.backupCopy === 'failing') && <p className="rounded-md bg-danger/10 p-3 font-medium text-danger">{health.backupLate ? 'The automatic backup is late. Check that the server PC is on, then press "Back up now" below.' : 'The second backup copy could not be written. Check that the pen drive or backup folder is connected.'}</p>}
-      <p><b>Main copy:</b> {health.storage === 'mongo' ? 'MongoDB Atlas in the cloud (it keeps its own copies too).' : 'the database file on the shop server PC.'}</p>
+      {(health.backupLate || health.backupCopy === 'failing') && <p className="rounded-md bg-danger/10 p-3 font-medium text-danger">{health.backupLate ? 'The automatic backup is late. Press "Back up server now" below, and tell your developer.' : 'The second backup copy could not be written. Check that the pen drive or backup folder is connected.'}</p>}
+      {health.driveBackup === 'failing' && <p className="rounded-md bg-danger/10 p-3 font-medium text-danger">The Google Drive copy is not working. See "Google Drive copy" below.</p>}
+      <p><b>Main copy:</b> {health.storage === 'postgres' ? 'the central database in the cloud (Supabase).' : health.storage === 'mongodb' ? 'MongoDB in the cloud (it keeps its own copies too).' : 'the database file on the shop server PC.'}</p>
       <p><b>Each counter:</b> keeps its own working copy, so billing continues if the network or server goes down and catches up later.</p>
       <p><b>Automatic backups:</b> {health.lastBackupAt ? `last one ${new Date(health.lastBackupAt).toLocaleString('en-IN')}` : 'none yet'}, stored inside the database.</p>
-      <p><b>Second copy outside the database:</b> {health.backupCopy === 'off' ? 'not set up. Ask your developer to set BACKUP_COPY_DIR to a pen drive or Google Drive folder, or download a full copy below every week.' : health.backupCopy === 'ok' ? 'on, every backup is also saved as a file.' : 'failing, see above.'}</p>
+      <p><b>Google Drive copy:</b> {health.driveBackup === 'ok' ? 'on, the newest backup goes to Google Drive every night.' : health.driveBackup === 'failing' ? 'failing, see below.' : 'not connected (see below).'}</p>
+      {health.storage !== 'postgres' && <p><b>Second copy outside the database:</b> {health.backupCopy === 'off' ? 'not set up. Ask your developer to set BACKUP_COPY_DIR to a pen drive or Google Drive folder, or download a full copy below every week.' : health.backupCopy === 'ok' ? 'on, every backup is also saved as a file.' : 'failing, see above.'}</p>}
     </div></Card>}
+
+    {drive && <Card className="mt-4" title={<span className="flex items-center gap-2"><Cloud size={16} />Google Drive copy</span>}>
+      <div className="space-y-3 p-5 text-sm">
+        <p className="max-w-2xl text-muted">Every night the newest server backup is also saved in your Google Drive, in the folder "Narayana CRM backups". Copies older than {drive.keepDays} days are deleted there automatically. The app can only see the files it puts in that folder: not your Gmail or any other Drive file.</p>
+        {!drive.available ? <p className="rounded-md bg-surface-2 p-3">Not set up on the server yet. Your developer needs to add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the hosting settings{drive.redirectUri ? <> with the return address <code className="break-all">{drive.redirectUri}</code></> : null}.</p>
+          : !drive.connected ? <>
+            <p>Not connected. Sign in with the Google account that should keep the backups.</p>
+            {isOwner ? <Button variant="primary" disabled={driveBusy} onClick={async () => { setDriveBusy(true); try { location.href = (await serverApi.driveStart()).url } catch (e) { toast.err((e as Error).message); setDriveBusy(false) } }}><Cloud size={16} />Connect Google Drive</Button>
+              : <p className="text-muted">Only the owner can connect Google Drive.</p>}</>
+          : <>
+            <p><b>Connected</b>{drive.email ? <> to <b>{drive.email}</b></> : null}. Last copy: <b>{drive.lastOkAt ? dt(drive.lastOkAt) : 'not yet'}</b></p>
+            {drive.lastError && <p className="rounded-md bg-danger/10 p-3 font-medium text-danger">Last try failed: {drive.lastError}</p>}
+            {isOwner && <div className="flex flex-wrap gap-2">
+              <Button variant="primary" disabled={driveBusy} onClick={async () => { setDriveBusy(true); try { setDrive(await serverApi.driveCopyNow()); toast.ok('Backup saved to Google Drive') } catch (e) { toast.err((e as Error).message); void refresh() } finally { setDriveBusy(false) } }}>Copy to Drive now</Button>
+              {drive.folderUrl && <a className="inline-flex h-10 items-center rounded-md border border-border px-4 text-sm hover:bg-surface-2" href={drive.folderUrl} target="_blank" rel="noreferrer">Open folder in Drive</a>}
+              {drive.lastError && <Button disabled={driveBusy} onClick={async () => { setDriveBusy(true); try { location.href = (await serverApi.driveStart()).url } catch (e) { toast.err((e as Error).message); setDriveBusy(false) } }}>Connect again</Button>}
+              <Button variant="ghost" disabled={driveBusy} onClick={async () => { if (!confirmDisconnect()) return; setDriveBusy(true); try { setDrive(await serverApi.driveDisconnect()); toast.ok('Google Drive disconnected') } catch (e) { toast.err((e as Error).message) } finally { setDriveBusy(false) } }}>Disconnect</Button>
+            </div>}</>}
+      </div>
+    </Card>}
 
     <Card className="mt-4" title={<span className="flex items-center gap-2"><ShieldCheck size={16} className="text-success" />Full database backup</span>}>
       <div className="p-5">

@@ -10,6 +10,7 @@ import type { Repo } from './repo'
 import { Engine } from './engine'
 import { checkPin, checkTotp, Limiter, newToken, pendingTotpSecret, tokenId, totpUri } from './auth'
 import { maintenance } from './maintenance'
+import { authUrl, connect as driveConnect, disconnect as driveDisconnect, driveCopy, driveStatus, makeState, readLink, readState } from './gdrive'
 import { OpError } from '../../src/lib/ops'
 import type { Staff } from '../../src/lib/types'
 
@@ -99,6 +100,8 @@ export function createApp({ cfg, repo, engine, startedAt = Date.now() }: AppDeps
     let host = ''; try { host = new URL(origin).host } catch { /* bad origin */ }
     if (host !== req.headers.host) throw new HttpError(403, 'Cross-site request refused')
   }
+  /** where Google sends the owner back to; must be listed exactly in the Google Cloud OAuth client */
+  const driveRedirect = (req: http.IncomingMessage) => `${cfg.publicUrl || `${isHttps(req) ? 'https' : 'http'}://${String(req.headers.host || 'localhost')}`}/api/gdrive/callback`
   const me = (s: Staff) => ({ id: s.id, name: s.name, role: s.role, maxDiscountPct: s.maxDiscountPct, active: s.active, twoStep: !!s.totpSecret })
 
   async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
@@ -116,8 +119,44 @@ export function createApp({ cfg, repo, engine, startedAt = Date.now() }: AppDeps
       const up = await repo.ping()
       const last = up ? (await repo.listBackups())[0] : undefined
       const backupLate = cfg.backupHours > 0 && (!last || Date.now() - Date.parse(last.at) > 2 * cfg.backupHours * 3600e3)
+      const link = up ? await readLink(repo).catch(() => null) : null
       return send(req, res, up ? 200 : 503, { ok: up, storage: repo.kind, version: engine.version, uptimeSec: Math.round((Date.now() - startedAt) / 1000),
-        lastBackupAt: last?.at ?? null, backupLate, backupCopy: engine.copyDir ? (engine.copyError ? 'failing' : 'ok') : 'off' })
+        lastBackupAt: last?.at ?? null, backupLate, backupCopy: engine.copyDir ? (engine.copyError ? 'failing' : 'ok') : 'off',
+        driveBackup: link && cfg.googleClientId ? (link.lastError ? 'failing' : 'ok') : 'off' })
+    }
+    if (p === '/api/gdrive/callback' && m === 'GET') {    // Google sends the owner back here after "Allow" (no session cookie: it is SameSite=Strict)
+      const back = (r: string) => { res.writeHead(302, { ...SEC, location: `/?drive=${r}#/backup`, 'cache-control': 'no-store' }); res.end() }
+      const staffId = readState(engine.head.secret, url.searchParams.get('state') || '')
+      const owner = staffId ? engine.staff(staffId) : undefined
+      if (!owner || !owner.active || owner.role !== 'owner') return back('expired')
+      if (url.searchParams.get('error')) return back('cancelled')
+      const code = url.searchParams.get('code'); if (!code || code.length > 2000) return back('failed')
+      try {
+        const l = await driveConnect(repo, cfg, code, driveRedirect(req))
+        await engine.audit(owner.id, 'backup', `Connected Google Drive backups${l.email ? ' (' + l.email + ')' : ''}`)
+        if (!(await repo.listBackups()).length) await engine.backup('manual')
+        await driveCopy(repo, cfg, { force: true })       // first copy straight away, so the owner sees it working
+        return back('connected')
+      } catch (e) { console.error('Google Drive connect failed:', (e as Error).message); return back('failed') }
+    }
+    if (p === '/api/gdrive' && m === 'GET') { await need(req, true); return ok({ ...(await driveStatus(repo, cfg)), redirectUri: driveRedirect(req) }) }
+    if (p === '/api/gdrive/start' && m === 'POST') {
+      const w = await need(req, true)
+      if (!cfg.googleClientId) throw new HttpError(400, 'Google Drive is not set up on the server yet (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)')
+      return ok({ url: authUrl(cfg, driveRedirect(req), makeState(engine.head.secret, w.staff.id)) })
+    }
+    if (p === '/api/gdrive/copy' && m === 'POST') {
+      await need(req, true)
+      if (!(await readLink(repo))) throw new HttpError(400, 'Connect Google Drive first')
+      await engine.backup('manual')
+      const r = await driveCopy(repo, cfg, { force: true })
+      if (r?.error) throw new HttpError(502, r.error)
+      return ok(await driveStatus(repo, cfg))
+    }
+    if (p === '/api/gdrive/disconnect' && m === 'POST') {
+      const w = await need(req, true)
+      await driveDisconnect(repo); await engine.audit(w.staff.id, 'backup', 'Disconnected Google Drive backups')
+      return ok(await driveStatus(repo, cfg))
     }
     if (p === '/api/hello' && m === 'GET') {
       const s = engine.state.shop

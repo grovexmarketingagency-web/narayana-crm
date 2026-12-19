@@ -42,6 +42,9 @@ export interface Repo {
   putBackup(b: BackupRow, gz: Buffer, keep: number): Promise<void>
   listBackups(): Promise<BackupRow[]>
   getBackup(name: string): Promise<Buffer | null>
+  /** small saved settings that live outside the shop data and never go to counters (e.g. the Google Drive link); null deletes */
+  getKV(key: string): Promise<string | null>
+  putKV(key: string, value: string | null): Promise<void>
   /** removes expired sessions and operation ids older than the retention window */
   purge(now: number): Promise<void>
   ping(): Promise<boolean>

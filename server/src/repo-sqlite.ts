@@ -27,7 +27,8 @@ export class SqliteRepo implements Repo {
       CREATE TABLE IF NOT EXISTS oplog (id TEXT PRIMARY KEY, v INTEGER NOT NULL, ok INTEGER NOT NULL, error TEXT, staff_id TEXT NOT NULL, name TEXT NOT NULL, at TEXT NOT NULL, saved INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS oplog_saved ON oplog (saved);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, exp INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS backups (name TEXT PRIMARY KEY, at TEXT NOT NULL, v INTEGER NOT NULL, size INTEGER NOT NULL, reason TEXT NOT NULL, gz BLOB NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS backups (name TEXT PRIMARY KEY, at TEXT NOT NULL, v INTEGER NOT NULL, size INTEGER NOT NULL, reason TEXT NOT NULL, gz BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);`)
   }
   private tx(fn: () => void) {
     this.db.exec('BEGIN IMMEDIATE')
@@ -77,6 +78,11 @@ export class SqliteRepo implements Repo {
     return (this.db.prepare('SELECT name, at, v, size, reason FROM backups ORDER BY at DESC').all() as Row[]).map(r => ({ name: String(r.name), at: String(r.at), v: Number(r.v), size: Number(r.size), reason: String(r.reason) }))
   }
   async getBackup(name: string) { const r = this.db.prepare('SELECT gz FROM backups WHERE name = ?').get(name) as Row | undefined; return r ? Buffer.from(r.gz as Uint8Array) : null }
+  async getKV(key: string) { const r = this.db.prepare('SELECT v FROM kv WHERE k = ?').get(key) as Row | undefined; return r ? String(r.v) : null }
+  async putKV(key: string, value: string | null) {
+    if (value === null) this.db.prepare('DELETE FROM kv WHERE k = ?').run(key)
+    else this.db.prepare('INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)').run(key, value)
+  }
   async purge(now: number) {
     this.db.prepare('DELETE FROM sessions WHERE exp < ?').run(now)
     this.db.prepare('DELETE FROM oplog WHERE saved < ?').run(now - OPLOG_DAYS * 86400e3)

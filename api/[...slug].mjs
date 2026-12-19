@@ -1372,7 +1372,7 @@ var require_cert_signatures = __commonJS({
 var require_sasl = __commonJS({
   "node_modules/pg/lib/crypto/sasl.js"(exports, module) {
     "use strict";
-    var crypto3 = require_utils2();
+    var crypto4 = require_utils2();
     var { signatureAlgorithmHashFromCertificate } = require_cert_signatures();
     function saslprep(password) {
       const nonAsciiSpace = /[\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000]/g;
@@ -1390,7 +1390,7 @@ var require_sasl = __commonJS({
       if (mechanism === "SCRAM-SHA-256-PLUS" && typeof stream.getPeerCertificate !== "function") {
         throw new Error("SASL: Mechanism SCRAM-SHA-256-PLUS requires a certificate");
       }
-      const clientNonce = crypto3.randomBytes(18).toString("base64");
+      const clientNonce = crypto4.randomBytes(18).toString("base64");
       const gs2Header = mechanism === "SCRAM-SHA-256-PLUS" ? "p=tls-server-end-point" : stream ? "y" : "n";
       return {
         mechanism,
@@ -1432,20 +1432,20 @@ var require_sasl = __commonJS({
         const peerCert = stream.getPeerCertificate().raw;
         let hashName = signatureAlgorithmHashFromCertificate(peerCert);
         if (hashName === "MD5" || hashName === "SHA-1") hashName = "SHA-256";
-        const certHash = await crypto3.hashByName(hashName, peerCert);
+        const certHash = await crypto4.hashByName(hashName, peerCert);
         const bindingData = Buffer.concat([Buffer.from("p=tls-server-end-point,,"), Buffer.from(certHash)]);
         channelBinding = bindingData.toString("base64");
       }
       const clientFinalMessageWithoutProof = "c=" + channelBinding + ",r=" + sv.nonce;
       const authMessage = clientFirstMessageBare + "," + serverFirstMessage + "," + clientFinalMessageWithoutProof;
       const saltBytes = Buffer.from(sv.salt, "base64");
-      const saltedPassword = await crypto3.deriveKey(saslprep(password), saltBytes, sv.iteration);
-      const clientKey = await crypto3.hmacSha256(saltedPassword, "Client Key");
-      const storedKey = await crypto3.sha256(clientKey);
-      const clientSignature = await crypto3.hmacSha256(storedKey, authMessage);
+      const saltedPassword = await crypto4.deriveKey(saslprep(password), saltBytes, sv.iteration);
+      const clientKey = await crypto4.hmacSha256(saltedPassword, "Client Key");
+      const storedKey = await crypto4.sha256(clientKey);
+      const clientSignature = await crypto4.hmacSha256(storedKey, authMessage);
       const clientProof = xorBuffers(Buffer.from(clientKey), Buffer.from(clientSignature)).toString("base64");
-      const serverKey = await crypto3.hmacSha256(saltedPassword, "Server Key");
-      const serverSignatureBytes = await crypto3.hmacSha256(serverKey, authMessage);
+      const serverKey = await crypto4.hmacSha256(saltedPassword, "Server Key");
+      const serverSignatureBytes = await crypto4.hmacSha256(serverKey, authMessage);
       session.message = "SASLResponse";
       session.serverSignature = Buffer.from(serverSignatureBytes).toString("base64");
       session.response = clientFinalMessageWithoutProof + ",p=" + clientProof;
@@ -3684,7 +3684,7 @@ var require_client = __commonJS({
     var Query2 = require_query();
     var defaults2 = require_defaults();
     var Connection2 = require_connection();
-    var crypto3 = require_utils2();
+    var crypto4 = require_utils2();
     var activeQueryDeprecationNotice = nodeUtils.deprecate(
       () => {
       },
@@ -3939,7 +3939,7 @@ var require_client = __commonJS({
       _handleAuthMD5Password(msg) {
         this._getPassword(async () => {
           try {
-            const hashedPassword = await crypto3.postgresMd5PasswordHash(this.user, this.password, msg.salt);
+            const hashedPassword = await crypto4.postgresMd5PasswordHash(this.user, this.password, msg.salt);
             this.connection.password(hashedPassword);
           } catch (e) {
             this.emit("error", e);
@@ -5369,6 +5369,8 @@ function loadConfig(env = process.env, root = process.cwd()) {
   if (databaseUrl && !/^postgres(ql)?:\/\//.test(databaseUrl)) throw new Error("DATABASE_URL must start with postgres:// or postgresql://");
   if (databaseUrl && mongoUri) throw new Error("Set only one of DATABASE_URL and MONGODB_URI");
   if (env.CRON_SECRET && env.CRON_SECRET.length < 16) throw new Error("CRON_SECRET must be at least 16 characters");
+  const gId = env.GOOGLE_CLIENT_ID?.trim() || "", gSecret = env.GOOGLE_CLIENT_SECRET?.trim() || "";
+  const pu = (env.PUBLIC_URL || "").trim().replace(/\/+$/, ""), publicUrl = /^https?:\/\/[^/\s]+$/.test(pu) ? pu : void 0;
   const production = env.NODE_ENV === "production";
   if (production && bool(env.SEED_DEMO) && !bool(env.ALLOW_DEMO_IN_PRODUCTION)) throw new Error("SEED_DEMO is on in production. Demo PINs are public, so set OWNER_PIN instead (or ALLOW_DEMO_IN_PRODUCTION=1 for a demo server).");
   return {
@@ -5390,6 +5392,10 @@ function loadConfig(env = process.env, root = process.cwd()) {
     backupHours: num(env, "BACKUP_HOURS", 24, 0, 24 * 7),
     keepBackups: num(env, "KEEP_BACKUPS", 30, 1, 1e3),
     backupCopyDir: env.BACKUP_COPY_DIR ? path.resolve(root, env.BACKUP_COPY_DIR) : void 0,
+    googleClientId: gId && gSecret ? gId : void 0,
+    googleClientSecret: gId && gSecret ? gSecret : void 0,
+    driveKeepDays: Math.min(3650, Math.max(1, Math.round(Number(env.DRIVE_KEEP_DAYS) || 30))),
+    publicUrl,
     trustProxy: bool(env.TRUST_PROXY),
     cookieSecure: env.COOKIE_SECURE === void 0 || env.COOKIE_SECURE === "auto" ? "auto" : bool(env.COOKIE_SECURE),
     production,
@@ -5501,10 +5507,11 @@ var PostgresRepo = class {
         CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, exp BIGINT NOT NULL);
         CREATE INDEX IF NOT EXISTS sessions_staff ON sessions (staff_id);
         CREATE TABLE IF NOT EXISTS backups (name TEXT PRIMARY KEY, at TEXT NOT NULL, v BIGINT NOT NULL, size BIGINT NOT NULL, reason TEXT NOT NULL, gz BYTEA NOT NULL);
+        CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS rate_hits (k TEXT NOT NULL, at BIGINT NOT NULL);
         CREATE INDEX IF NOT EXISTS rate_hits_k ON rate_hits (k, at);
         ALTER TABLE head ENABLE ROW LEVEL SECURITY; ALTER TABLE records ENABLE ROW LEVEL SECURITY; ALTER TABLE oplog ENABLE ROW LEVEL SECURITY;
-        ALTER TABLE sessions ENABLE ROW LEVEL SECURITY; ALTER TABLE backups ENABLE ROW LEVEL SECURITY; ALTER TABLE rate_hits ENABLE ROW LEVEL SECURITY;`);
+        ALTER TABLE sessions ENABLE ROW LEVEL SECURITY; ALTER TABLE backups ENABLE ROW LEVEL SECURITY; ALTER TABLE rate_hits ENABLE ROW LEVEL SECURITY; ALTER TABLE kv ENABLE ROW LEVEL SECURITY;`);
     });
   }
   async head() {
@@ -5577,6 +5584,14 @@ var PostgresRepo = class {
   async getBackup(name2) {
     const r = (await this.q.query("SELECT gz FROM backups WHERE name = $1", [name2])).rows[0];
     return r ? r.gz : null;
+  }
+  async getKV(key2) {
+    const r = (await this.q.query("SELECT v FROM kv WHERE k = $1", [key2])).rows[0];
+    return r ? String(r.v) : null;
+  }
+  async putKV(key2, value) {
+    if (value === null) await this.q.query("DELETE FROM kv WHERE k = $1", [key2]);
+    else await this.q.query("INSERT INTO kv (k, v) VALUES ($1, $2) ON CONFLICT (k) DO UPDATE SET v = excluded.v", [key2, value]);
   }
   async purge(now) {
     await this.q.query("DELETE FROM sessions WHERE exp < $1", [now]);
@@ -6005,9 +6020,9 @@ function createProxyProxy(base, parent) {
     target = [state];
     traps = arrayTraps;
   }
-  const { revoke, proxy } = Proxy.revocable(target, traps);
+  const { revoke: revoke2, proxy } = Proxy.revocable(target, traps);
   state.draft_ = proxy;
-  state.revoke_ = revoke;
+  state.revoke_ = revoke2;
   return proxy;
 }
 var objectTraps = {
@@ -21984,13 +21999,13 @@ function initializeContext(params) {
     external: params?.external ?? void 0
   };
 }
-function handleUnrepresentable(schema, ctx, json2, params, message) {
+function handleUnrepresentable(schema, ctx, json3, params, message) {
   const result = typeof ctx.unrepresentable === "function" ? ctx.unrepresentable({ zodSchema: schema, path: params.path, message }) : ctx.unrepresentable;
   if (result === "any")
     return false;
   if (result === void 0 || result === "throw")
     throw new Error(message);
-  Object.assign(json2, result);
+  Object.assign(json3, result);
   return true;
 }
 function processSchema(schema, ctx, _params = { path: [], schemaPath: [] }) {
@@ -22226,12 +22241,12 @@ function foldObjects(members2) {
   }
   return folded;
 }
-function foldIntersection(json2) {
-  const allOf = json2.allOf;
+function foldIntersection(json3) {
+  const allOf = json3.allOf;
   if (!Array.isArray(allOf) || allOf.length < 2)
     return;
   for (const key2 of FOLDABLE_KEYS)
-    if (key2 in json2)
+    if (key2 in json3)
       return;
   const unions = allOf.filter((m) => UNION_KEYS.some((k) => Array.isArray(m[k])));
   let folded = null;
@@ -22250,8 +22265,8 @@ function foldIntersection(json2) {
   }
   if (!folded)
     return;
-  delete json2.allOf;
-  assignProps(json2, folded);
+  delete json3.allOf;
+  assignProps(json3, folded);
 }
 function finalize2(ctx, schema) {
   const root = ctx.seen.get(schema);
@@ -22333,20 +22348,20 @@ function finalize2(ctx, schema) {
     if (ctx.intersections.length) {
       const carriers = /* @__PURE__ */ new Map();
       for (const seen of ctx.seen.values()) {
-        for (const json2 of [seen.schema, seen.def]) {
-          const allOf = json2?.allOf;
+        for (const json3 of [seen.schema, seen.def]) {
+          const allOf = json3?.allOf;
           if (!Array.isArray(allOf))
             continue;
           const existing = carriers.get(allOf);
           if (existing)
-            existing.push(json2);
+            existing.push(json3);
           else
-            carriers.set(allOf, [json2]);
+            carriers.set(allOf, [json3]);
         }
       }
       for (const allOf of ctx.intersections) {
-        for (const json2 of carriers.get(allOf) ?? [])
-          foldIntersection(json2);
+        for (const json3 of carriers.get(allOf) ?? [])
+          foldIntersection(json3);
       }
     }
   }
@@ -22581,29 +22596,29 @@ var exactPatterns = /* @__PURE__ */ new Map([
 ]);
 var exactPattern = (p) => exactPatterns.get(p) ?? p;
 var stringProcessor = (schema, ctx, _json, _params) => {
-  const json2 = _json;
-  json2.type = "string";
+  const json3 = _json;
+  json3.type = "string";
   const { minimum, maximum, format, patterns, contentEncoding, laxFormat } = aggregateChecks(schema);
   if (typeof minimum === "number")
-    json2.minLength = minimum;
+    json3.minLength = minimum;
   if (typeof maximum === "number")
-    json2.maxLength = maximum;
+    json3.maxLength = maximum;
   if (format) {
-    json2.format = formatMap[format] ?? format;
-    if (json2.format === "")
-      delete json2.format;
+    json3.format = formatMap[format] ?? format;
+    if (json3.format === "")
+      delete json3.format;
     if (format === "time" || laxFormat) {
-      delete json2.format;
+      delete json3.format;
     }
   }
   if (contentEncoding)
-    json2.contentEncoding = contentEncoding;
+    json3.contentEncoding = contentEncoding;
   if (patterns && patterns.size > 0) {
     const patternList = [...patterns].map(exactPattern);
     if (patternList.length === 1)
-      json2.pattern = patternList[0].source;
+      json3.pattern = patternList[0].source;
     else if (patternList.length > 1) {
-      json2.allOf = [
+      json3.allOf = [
         ...patternList.map((regex) => ({
           ...ctx.target === "draft-07" || ctx.target === "draft-04" || ctx.target === "openapi-3.0" ? { type: "string" } : {},
           pattern: regex.source
@@ -22613,31 +22628,31 @@ var stringProcessor = (schema, ctx, _json, _params) => {
   }
 };
 var numberProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const { minimum, maximum, multipleOf, exclusiveMaximum, exclusiveMinimum, isInt } = aggregateChecks(schema);
-  json2.type = isInt ? "integer" : "number";
+  json3.type = isInt ? "integer" : "number";
   const exMin = typeof exclusiveMinimum === "number" && exclusiveMinimum >= (minimum ?? Number.NEGATIVE_INFINITY);
   const exMax = typeof exclusiveMaximum === "number" && exclusiveMaximum <= (maximum ?? Number.POSITIVE_INFINITY);
   const legacy = ctx.target === "draft-04" || ctx.target === "openapi-3.0";
   if (exMin) {
     if (legacy) {
-      json2.minimum = exclusiveMinimum;
-      json2.exclusiveMinimum = true;
+      json3.minimum = exclusiveMinimum;
+      json3.exclusiveMinimum = true;
     } else {
-      json2.exclusiveMinimum = exclusiveMinimum;
+      json3.exclusiveMinimum = exclusiveMinimum;
     }
   } else if (typeof minimum === "number") {
-    json2.minimum = minimum;
+    json3.minimum = minimum;
   }
   if (exMax) {
     if (legacy) {
-      json2.maximum = exclusiveMaximum;
-      json2.exclusiveMaximum = true;
+      json3.maximum = exclusiveMaximum;
+      json3.exclusiveMaximum = true;
     } else {
-      json2.exclusiveMaximum = exclusiveMaximum;
+      json3.exclusiveMaximum = exclusiveMaximum;
     }
   } else if (typeof maximum === "number") {
-    json2.maximum = maximum;
+    json3.maximum = maximum;
   }
   if (multipleOf) {
     const divisors = /* @__PURE__ */ new Set();
@@ -22645,75 +22660,75 @@ var numberProcessor = (schema, ctx, _json, params) => {
       if (Number.isFinite(divisor) && divisor !== 0)
         divisors.add(Math.abs(divisor));
       else
-        handleUnrepresentable(schema, ctx, json2, params, `A multipleOf divisor of ${divisor} cannot be represented in JSON Schema`);
+        handleUnrepresentable(schema, ctx, json3, params, `A multipleOf divisor of ${divisor} cannot be represented in JSON Schema`);
     }
     const [first, ...rest] = divisors;
     if (first !== void 0)
-      json2.multipleOf = first;
+      json3.multipleOf = first;
     if (rest.length)
-      json2.allOf = [...json2.allOf ?? [], ...rest.map((m) => ({ multipleOf: m }))];
+      json3.allOf = [...json3.allOf ?? [], ...rest.map((m) => ({ multipleOf: m }))];
   }
 };
-var booleanProcessor = (_schema, _ctx, json2, _params) => {
-  json2.type = "boolean";
+var booleanProcessor = (_schema, _ctx, json3, _params) => {
+  json3.type = "boolean";
 };
-var bigintProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "BigInt cannot be represented in JSON Schema");
+var bigintProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "BigInt cannot be represented in JSON Schema");
 };
-var symbolProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Symbols cannot be represented in JSON Schema");
+var symbolProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Symbols cannot be represented in JSON Schema");
 };
-var nullProcessor = (_schema, ctx, json2, _params) => {
+var nullProcessor = (_schema, ctx, json3, _params) => {
   if (ctx.target === "openapi-3.0") {
-    json2.type = "string";
-    json2.nullable = true;
-    json2.enum = [null];
+    json3.type = "string";
+    json3.nullable = true;
+    json3.enum = [null];
   } else {
-    json2.type = "null";
+    json3.type = "null";
   }
 };
-var undefinedProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Undefined cannot be represented in JSON Schema");
+var undefinedProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Undefined cannot be represented in JSON Schema");
 };
-var voidProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Void cannot be represented in JSON Schema");
+var voidProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Void cannot be represented in JSON Schema");
 };
-var neverProcessor = (_schema, _ctx, json2, _params) => {
-  json2.not = {};
+var neverProcessor = (_schema, _ctx, json3, _params) => {
+  json3.not = {};
 };
 var anyProcessor = (_schema, _ctx, _json, _params) => {
 };
 var unknownProcessor = (_schema, _ctx, _json, _params) => {
 };
-var dateProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Date cannot be represented in JSON Schema");
+var dateProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Date cannot be represented in JSON Schema");
 };
-var enumProcessor = (schema, _ctx, json2, _params) => {
+var enumProcessor = (schema, _ctx, json3, _params) => {
   const def = schema._zod.def;
   const values = getEnumValues(def.entries);
   if (values.length === 0) {
-    json2.not = {};
+    json3.not = {};
     return;
   }
   if (values.every((v) => typeof v === "number"))
-    json2.type = "number";
+    json3.type = "number";
   if (values.every((v) => typeof v === "string"))
-    json2.type = "string";
-  json2.enum = values;
+    json3.type = "string";
+  json3.enum = values;
 };
-var literalProcessor = (schema, ctx, json2, params) => {
+var literalProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   if (def.values.length === 0) {
-    json2.not = {};
+    json3.not = {};
     return;
   }
   const vals = [];
   for (const val of def.values) {
     if (val === void 0) {
-      if (handleUnrepresentable(schema, ctx, json2, params, "Literal `undefined` cannot be represented in JSON Schema"))
+      if (handleUnrepresentable(schema, ctx, json3, params, "Literal `undefined` cannot be represented in JSON Schema"))
         return;
     } else if (typeof val === "bigint") {
-      if (handleUnrepresentable(schema, ctx, json2, params, "BigInt literals cannot be represented in JSON Schema"))
+      if (handleUnrepresentable(schema, ctx, json3, params, "BigInt literals cannot be represented in JSON Schema"))
         return;
       vals.push(Number(val));
     } else {
@@ -22723,37 +22738,37 @@ var literalProcessor = (schema, ctx, json2, params) => {
   if (vals.length === 0) {
   } else if (vals.length === 1) {
     const val = vals[0];
-    json2.type = val === null ? "null" : typeof val;
+    json3.type = val === null ? "null" : typeof val;
     if (ctx.target === "draft-04" || ctx.target === "openapi-3.0") {
-      json2.enum = [val];
+      json3.enum = [val];
     } else {
-      json2.const = val;
+      json3.const = val;
     }
   } else {
     if (vals.every((v) => typeof v === "number"))
-      json2.type = "number";
+      json3.type = "number";
     if (vals.every((v) => typeof v === "string"))
-      json2.type = "string";
+      json3.type = "string";
     if (vals.every((v) => typeof v === "boolean"))
-      json2.type = "boolean";
+      json3.type = "boolean";
     if (vals.every((v) => v === null))
-      json2.type = "null";
-    json2.enum = vals;
+      json3.type = "null";
+    json3.enum = vals;
   }
 };
-var nanProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "NaN cannot be represented in JSON Schema");
+var nanProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "NaN cannot be represented in JSON Schema");
 };
-var templateLiteralProcessor = (schema, _ctx, json2, _params) => {
-  const _json = json2;
+var templateLiteralProcessor = (schema, _ctx, json3, _params) => {
+  const _json = json3;
   const pattern = schema._zod.pattern;
   if (!pattern)
     throw new Error("Pattern not found in template literal");
   _json.type = "string";
   _json.pattern = pattern.source;
 };
-var fileProcessor = (schema, _ctx, json2, _params) => {
-  const _json = json2;
+var fileProcessor = (schema, _ctx, json3, _params) => {
+  const _json = json3;
   _json.type = "string";
   _json.format = "binary";
   _json.contentEncoding = "binary";
@@ -22771,34 +22786,34 @@ var fileProcessor = (schema, _ctx, json2, _params) => {
   else
     _json.anyOf = mime.map((m) => ({ contentMediaType: m }));
 };
-var successProcessor = (_schema, _ctx, json2, _params) => {
-  json2.type = "boolean";
+var successProcessor = (_schema, _ctx, json3, _params) => {
+  json3.type = "boolean";
 };
-var customProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Custom types cannot be represented in JSON Schema");
+var customProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Custom types cannot be represented in JSON Schema");
 };
-var functionProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Function types cannot be represented in JSON Schema");
+var functionProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Function types cannot be represented in JSON Schema");
 };
-var transformProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Transforms cannot be represented in JSON Schema");
+var transformProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Transforms cannot be represented in JSON Schema");
 };
-var mapProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Map cannot be represented in JSON Schema");
+var mapProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Map cannot be represented in JSON Schema");
 };
-var setProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Set cannot be represented in JSON Schema");
+var setProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Set cannot be represented in JSON Schema");
 };
 var arrayProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
   const { minimum, maximum } = aggregateChecks(schema);
   if (typeof minimum === "number")
-    json2.minItems = minimum;
+    json3.minItems = minimum;
   if (typeof maximum === "number")
-    json2.maxItems = maximum;
-  json2.type = "array";
-  json2.items = processSchema(def.element, ctx, {
+    json3.maxItems = maximum;
+  json3.type = "array";
+  json3.items = processSchema(def.element, ctx, {
     ...params,
     path: [...params.path, "items"]
   });
@@ -22814,17 +22829,17 @@ function inputOptin(schema) {
   return schema._zod.optin;
 }
 var objectProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
   const shape = def.shape;
   const symbolKeys = Object.getOwnPropertySymbols(shape);
-  if (symbolKeys.length && handleUnrepresentable(schema, ctx, json2, params, "Symbol keys cannot be represented in JSON Schema")) {
+  if (symbolKeys.length && handleUnrepresentable(schema, ctx, json3, params, "Symbol keys cannot be represented in JSON Schema")) {
     return;
   }
-  json2.type = "object";
-  json2.properties = {};
+  json3.type = "object";
+  json3.properties = {};
   for (const key2 in shape) {
-    assignProp(json2.properties, key2, processSchema(shape[key2], ctx, {
+    assignProp(json3.properties, key2, processSchema(shape[key2], ctx, {
       ...params,
       path: [...params.path, "properties", key2]
     }));
@@ -22837,21 +22852,21 @@ var objectProcessor = (schema, ctx, _json, params) => {
     }
   }
   if (requiredKeys.length > 0) {
-    json2.required = requiredKeys;
+    json3.required = requiredKeys;
   }
   if (def.catchall?._zod.def.type === "never") {
-    json2.additionalProperties = false;
+    json3.additionalProperties = false;
   } else if (!def.catchall) {
     if (ctx.io === "output")
-      json2.additionalProperties = false;
+      json3.additionalProperties = false;
   } else if (def.catchall) {
-    json2.additionalProperties = processSchema(def.catchall, ctx, {
+    json3.additionalProperties = processSchema(def.catchall, ctx, {
       ...params,
       path: [...params.path, "additionalProperties"]
     });
   }
 };
-var unionProcessor = (schema, ctx, json2, params) => {
+var unionProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   const isExclusive = def.inclusive === false;
   const options = def.options.map((x, i) => processSchema(x, ctx, {
@@ -22859,12 +22874,12 @@ var unionProcessor = (schema, ctx, json2, params) => {
     path: [...params.path, isExclusive ? "oneOf" : "anyOf", i]
   }));
   if (isExclusive) {
-    json2.oneOf = options;
+    json3.oneOf = options;
   } else {
-    json2.anyOf = options;
+    json3.anyOf = options;
   }
 };
-var intersectionProcessor = (schema, ctx, json2, params) => {
+var intersectionProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   const a = processSchema(def.left, ctx, {
     ...params,
@@ -22879,13 +22894,13 @@ var intersectionProcessor = (schema, ctx, json2, params) => {
     ...isSimpleIntersection(a) ? a.allOf : [a],
     ...isSimpleIntersection(b) ? b.allOf : [b]
   ];
-  json2.allOf = allOf;
+  json3.allOf = allOf;
   ctx.intersections.push(allOf);
 };
 var tupleProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
-  json2.type = "array";
+  json3.type = "array";
   const prefixPath = ctx.target === "draft-2020-12" ? "prefixItems" : "items";
   const restPath = ctx.target === "draft-2020-12" ? "items" : ctx.target === "openapi-3.0" ? "items" : "additionalItems";
   const prefixItems = def.items.map((x, i) => processSchema(x, ctx, {
@@ -22907,70 +22922,70 @@ var tupleProcessor = (schema, ctx, _json, params) => {
   const maxItems = def.items.length;
   const isClosed = !def.rest;
   if (ctx.target === "draft-2020-12") {
-    json2.prefixItems = prefixItems;
+    json3.prefixItems = prefixItems;
     if (isClosed) {
-      json2.items = false;
+      json3.items = false;
     } else if (rest) {
-      json2.items = rest;
+      json3.items = rest;
     }
     if (minItems > 0)
-      json2.minItems = minItems;
+      json3.minItems = minItems;
     if (isClosed)
-      json2.maxItems = maxItems;
+      json3.maxItems = maxItems;
   } else if (ctx.target === "openapi-3.0") {
-    json2.items = {
+    json3.items = {
       anyOf: prefixItems
     };
     if (rest) {
-      json2.items.anyOf.push(rest);
+      json3.items.anyOf.push(rest);
     }
     if (minItems > 0)
-      json2.minItems = minItems;
+      json3.minItems = minItems;
     if (isClosed)
-      json2.maxItems = maxItems;
+      json3.maxItems = maxItems;
   } else {
-    json2.items = prefixItems;
+    json3.items = prefixItems;
     if (isClosed) {
-      json2.additionalItems = false;
+      json3.additionalItems = false;
     } else if (rest) {
-      json2.additionalItems = rest;
+      json3.additionalItems = rest;
     }
     if (minItems > 0)
-      json2.minItems = minItems;
+      json3.minItems = minItems;
     if (isClosed)
-      json2.maxItems = maxItems;
+      json3.maxItems = maxItems;
   }
   const { minimum, maximum } = aggregateChecks(schema);
   if (typeof minimum === "number")
-    json2.minItems = minimum;
+    json3.minItems = minimum;
   if (typeof maximum === "number")
-    json2.maxItems = maximum;
+    json3.maxItems = maximum;
 };
-function stringifyKeyNames(bySchema, json2, visited) {
-  if (json2.$ref) {
-    if (visited.has(json2))
-      return json2;
-    visited.add(json2);
-    const def = bySchema.get(json2)?.def;
+function stringifyKeyNames(bySchema, json3, visited) {
+  if (json3.$ref) {
+    if (visited.has(json3))
+      return json3;
+    visited.add(json3);
+    const def = bySchema.get(json3)?.def;
     if (!def)
-      return json2;
+      return json3;
     const inlined = stringifyKeyNames(bySchema, def, visited);
-    return inlined === def ? json2 : inlined;
+    return inlined === def ? json3 : inlined;
   }
   for (const keyword of ["anyOf", "oneOf"]) {
-    const branches = json2[keyword];
+    const branches = json3[keyword];
     if (!Array.isArray(branches))
       continue;
     const mapped = branches.map((branch) => stringifyKeyNames(bySchema, branch, visited));
     if (mapped.some((branch, i) => branch !== branches[i]))
-      json2 = { ...json2, [keyword]: mapped };
+      json3 = { ...json3, [keyword]: mapped };
   }
-  const types2 = Array.isArray(json2.type) ? json2.type : [json2.type];
+  const types2 = Array.isArray(json3.type) ? json3.type : [json3.type];
   const numericType = !types2.includes("string") && types2.some((t) => t === "number" || t === "integer");
-  const values = json2.enum ?? (json2.const !== void 0 ? [json2.const] : void 0);
+  const values = json3.enum ?? (json3.const !== void 0 ? [json3.const] : void 0);
   if (!numericType && !values?.some((v) => typeof v === "number"))
-    return json2;
-  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id: id2, ...rest } = json2;
+    return json3;
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id: id2, ...rest } = json3;
   if (rest.enum)
     rest.enum = rest.enum.map((v) => typeof v === "number" ? String(v) : v);
   else if (typeof rest.const === "number")
@@ -23010,9 +23025,9 @@ function rewriteKeyNames(ctx) {
   }
 }
 var recordProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
-  json2.type = "object";
+  json3.type = "object";
   const keyType = def.keyType;
   const patterns = aggregateChecks(keyType).patterns;
   if (def.mode === "loose" && patterns && patterns.size > 0) {
@@ -23020,13 +23035,13 @@ var recordProcessor = (schema, ctx, _json, params) => {
       ...params,
       path: [...params.path, "patternProperties", "*"]
     });
-    json2.patternProperties = {};
+    json3.patternProperties = {};
     for (const pattern of patterns) {
-      assignProp(json2.patternProperties, exactPattern(pattern).source, valueSchema);
+      assignProp(json3.patternProperties, exactPattern(pattern).source, valueSchema);
     }
   } else {
     if (ctx.target === "draft-07" || ctx.target === "draft-2020-12") {
-      json2.propertyNames = processSchema(def.keyType, ctx, {
+      json3.propertyNames = processSchema(def.keyType, ctx, {
         ...params,
         path: [...params.path, "propertyNames"]
       });
@@ -23038,7 +23053,7 @@ var recordProcessor = (schema, ctx, _json, params) => {
       }
       pending.push(schema);
     }
-    json2.additionalProperties = processSchema(def.valueType, ctx, {
+    json3.additionalProperties = processSchema(def.valueType, ctx, {
       ...params,
       path: [...params.path, "additionalProperties"]
     });
@@ -23048,19 +23063,19 @@ var recordProcessor = (schema, ctx, _json, params) => {
   if (keyValues && !def.partial && !omittableOnInput) {
     const validKeyValues = [...keyValues].filter((v) => typeof v === "string" || typeof v === "number");
     if (validKeyValues.length > 0) {
-      json2.required = validKeyValues.map(String);
+      json3.required = validKeyValues.map(String);
     }
   }
 };
-var nullableProcessor = (schema, ctx, json2, params) => {
+var nullableProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   const inner = processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   if (ctx.target === "openapi-3.0") {
     seen.ref = def.innerType;
-    json2.nullable = true;
+    json3.nullable = true;
   } else {
-    json2.anyOf = [inner, { type: "null" }];
+    json3.anyOf = [inner, { type: "null" }];
   }
 };
 var nonoptionalProcessor = (schema, ctx, _json, params) => {
@@ -23070,7 +23085,7 @@ var nonoptionalProcessor = (schema, ctx, _json, params) => {
   seen.ref = def.innerType;
 };
 var UNREPRESENTABLE_DEFAULT = /* @__PURE__ */ Symbol();
-function serializeDefaultValue(value, schema, ctx, json2, params) {
+function serializeDefaultValue(value, schema, ctx, json3, params) {
   let unrepresentable = false;
   const serialized = JSON.stringify(value, (_, val) => {
     if (typeof val !== "bigint")
@@ -23080,30 +23095,30 @@ function serializeDefaultValue(value, schema, ctx, json2, params) {
   });
   if (!unrepresentable)
     return JSON.parse(serialized);
-  handleUnrepresentable(schema, ctx, json2, params, "BigInt defaults cannot be represented in JSON Schema");
+  handleUnrepresentable(schema, ctx, json3, params, "BigInt defaults cannot be represented in JSON Schema");
   return UNREPRESENTABLE_DEFAULT;
 }
-var defaultProcessor = (schema, ctx, json2, params) => {
+var defaultProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
-  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json2, params);
+  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json3, params);
   if (value !== UNREPRESENTABLE_DEFAULT)
-    json2.default = value;
+    json3.default = value;
 };
-var prefaultProcessor = (schema, ctx, json2, params) => {
+var prefaultProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
   if (ctx.io !== "input")
     return;
-  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json2, params);
+  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json3, params);
   if (value !== UNREPRESENTABLE_DEFAULT)
-    json2._prefault = value;
+    json3._prefault = value;
 };
-var catchProcessor = (schema, ctx, json2, params) => {
+var catchProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
@@ -23112,10 +23127,10 @@ var catchProcessor = (schema, ctx, json2, params) => {
   try {
     catchValue = def.catchValue(void 0);
   } catch {
-    handleUnrepresentable(schema, ctx, json2, params, "Dynamic catch values are not supported in JSON Schema");
+    handleUnrepresentable(schema, ctx, json3, params, "Dynamic catch values are not supported in JSON Schema");
     return;
   }
-  json2.default = catchValue;
+  json3.default = catchValue;
 };
 var pipeProcessor = (schema, ctx, _json, params) => {
   const def = schema._zod.def;
@@ -23125,12 +23140,12 @@ var pipeProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = innerType;
 };
-var readonlyProcessor = (schema, ctx, json2, params) => {
+var readonlyProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
-  json2.readOnly = true;
+  json3.readOnly = true;
 };
 var promiseProcessor = (schema, ctx, _json, params) => {
   const def = schema._zod.def;
@@ -23772,7 +23787,7 @@ var _ZodString = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodString.init(inst, def);
     ZodType.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => stringProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => stringProcessor(inst, ctx, json3, params);
   },
   /* @__PURE__ */ util_exports.derived({
     format: (inst) => aggregateChecks(inst).format ?? null,
@@ -24131,7 +24146,7 @@ var ZodNumber = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodNumber.init(inst, def);
     ZodType.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => numberProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => numberProcessor(inst, ctx, json3, params);
     inst.isFinite = true;
   },
   /* @__PURE__ */ util_exports.derived({
@@ -24221,7 +24236,7 @@ function uint32(params) {
 var ZodBoolean = /* @__PURE__ */ $constructor("ZodBoolean", (inst, def) => {
   $ZodBoolean.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => booleanProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => booleanProcessor(inst, ctx, json3, params);
 });
 function boolean2(params) {
   return _boolean(ZodBoolean, params);
@@ -24231,7 +24246,7 @@ var ZodBigInt = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodBigInt.init(inst, def);
     ZodType.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => bigintProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => bigintProcessor(inst, ctx, json3, params);
   },
   /* @__PURE__ */ util_exports.derived({
     minValue: (inst) => aggregateChecks(inst).minimum ?? null,
@@ -24289,7 +24304,7 @@ function uint64(params) {
 var ZodSymbol = /* @__PURE__ */ $constructor("ZodSymbol", (inst, def) => {
   $ZodSymbol.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => symbolProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => symbolProcessor(inst, ctx, json3, params);
 });
 function symbol(params) {
   return _symbol(ZodSymbol, params);
@@ -24297,7 +24312,7 @@ function symbol(params) {
 var ZodUndefined = /* @__PURE__ */ $constructor("ZodUndefined", (inst, def) => {
   $ZodUndefined.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => undefinedProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => undefinedProcessor(inst, ctx, json3, params);
 });
 function _undefined3(params) {
   return _undefined2(ZodUndefined, params);
@@ -24305,7 +24320,7 @@ function _undefined3(params) {
 var ZodNull = /* @__PURE__ */ $constructor("ZodNull", (inst, def) => {
   $ZodNull.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nullProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nullProcessor(inst, ctx, json3, params);
 });
 function _null3(params) {
   return _null2(ZodNull, params);
@@ -24313,7 +24328,7 @@ function _null3(params) {
 var ZodAny = /* @__PURE__ */ $constructor("ZodAny", (inst, def) => {
   $ZodAny.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => anyProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => anyProcessor(inst, ctx, json3, params);
 });
 function any() {
   return _any(ZodAny);
@@ -24321,7 +24336,7 @@ function any() {
 var ZodUnknown = /* @__PURE__ */ $constructor("ZodUnknown", (inst, def) => {
   $ZodUnknown.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => unknownProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => unknownProcessor(inst, ctx, json3, params);
 });
 function unknown() {
   return _unknown(ZodUnknown);
@@ -24329,7 +24344,7 @@ function unknown() {
 var ZodNever = /* @__PURE__ */ $constructor("ZodNever", (inst, def) => {
   $ZodNever.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => neverProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => neverProcessor(inst, ctx, json3, params);
 });
 function never(params) {
   return _never(ZodNever, params);
@@ -24337,7 +24352,7 @@ function never(params) {
 var ZodVoid = /* @__PURE__ */ $constructor("ZodVoid", (inst, def) => {
   $ZodVoid.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => voidProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => voidProcessor(inst, ctx, json3, params);
 });
 function _void2(params) {
   return _void(ZodVoid, params);
@@ -24347,7 +24362,7 @@ var ZodDate = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodDate.init(inst, def);
     ZodType.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => dateProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => dateProcessor(inst, ctx, json3, params);
     inst.min = (value, params) => inst.check(_gte(value, params));
     inst.max = (value, params) => inst.check(_lte(value, params));
   },
@@ -24369,7 +24384,7 @@ var ZodArray = /* @__PURE__ */ $constructor("ZodArray", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodArray.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => arrayProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => arrayProcessor(inst, ctx, json3, params);
   inst.element = def.element;
 }, {
   min(n, params) {
@@ -24399,7 +24414,7 @@ var ZodObject = /* @__PURE__ */ $constructor("ZodObject", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodObjectJIT.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => objectProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => objectProcessor(inst, ctx, json3, params);
   util_exports.installLazyProp(inst, "shape", (self) => self._zod.def.shape, false);
 }, {
   keyof() {
@@ -24472,7 +24487,7 @@ function looseObject(shape, params) {
 var ZodUnion = /* @__PURE__ */ $constructor("ZodUnion", (inst, def) => {
   $ZodUnion.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => unionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => unionProcessor(inst, ctx, json3, params);
   inst.options = def.options;
 });
 function union(options, params) {
@@ -24485,7 +24500,7 @@ function union(options, params) {
 var ZodXor = /* @__PURE__ */ $constructor("ZodXor", (inst, def) => {
   ZodUnion.init(inst, def);
   $ZodXor.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => unionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => unionProcessor(inst, ctx, json3, params);
   inst.options = def.options;
 });
 function xor(options, params) {
@@ -24511,7 +24526,7 @@ function discriminatedUnion(discriminator, options, params) {
 var ZodIntersection = /* @__PURE__ */ $constructor("ZodIntersection", (inst, def) => {
   $ZodIntersection.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => intersectionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => intersectionProcessor(inst, ctx, json3, params);
 });
 function intersection(left, right) {
   return new ZodIntersection({
@@ -24524,7 +24539,7 @@ var ZodTuple = /* @__PURE__ */ $constructor("ZodTuple", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodTuple.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => tupleProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => tupleProcessor(inst, ctx, json3, params);
 }, {
   rest(rest) {
     return this.clone({
@@ -24557,7 +24572,7 @@ var ZodRecord = /* @__PURE__ */ $constructor("ZodRecord", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodRecord.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => recordProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => recordProcessor(inst, ctx, json3, params);
   inst.keyType = def.keyType;
   inst.valueType = def.valueType;
 });
@@ -24599,7 +24614,7 @@ var ZodMap = /* @__PURE__ */ $constructor("ZodMap", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodMap.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => mapProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => mapProcessor(inst, ctx, json3, params);
   inst.keyType = def.keyType;
   inst.valueType = def.valueType;
   inst.min = (...args) => inst.check(_minSize(...args));
@@ -24619,7 +24634,7 @@ var ZodSet = /* @__PURE__ */ $constructor("ZodSet", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodSet.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => setProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => setProcessor(inst, ctx, json3, params);
   inst.min = (...args) => inst.check(_minSize(...args));
   inst.nonempty = (params) => inst.check(_minSize(1, params));
   inst.max = (...args) => inst.check(_maxSize(...args));
@@ -24635,7 +24650,7 @@ function set2(valueType, params) {
 var ZodEnum = /* @__PURE__ */ $constructor("ZodEnum", (inst, def) => {
   $ZodEnum.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => enumProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => enumProcessor(inst, ctx, json3, params);
   inst.enum = def.entries;
   inst.options = [...inst._zod.values];
   const keys = new Set(Object.keys(def.entries));
@@ -24688,7 +24703,7 @@ function nativeEnum(entries, params) {
 var ZodLiteral = /* @__PURE__ */ $constructor("ZodLiteral", (inst, def) => {
   $ZodLiteral.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => literalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => literalProcessor(inst, ctx, json3, params);
   inst.values = new Set(def.values);
   Object.defineProperty(inst, "value", {
     get() {
@@ -24709,7 +24724,7 @@ function literal(value, params) {
 var ZodFile = /* @__PURE__ */ $constructor("ZodFile", (inst, def) => {
   $ZodFile.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => fileProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => fileProcessor(inst, ctx, json3, params);
   inst.min = (size, params) => inst.check(_minSize(size, params));
   inst.max = (size, params) => inst.check(_maxSize(size, params));
   inst.mime = (types2, params) => inst.check(_mime(Array.isArray(types2) ? types2 : [types2], params));
@@ -24721,7 +24736,7 @@ var ZodTransform = /* @__PURE__ */ $constructor("ZodTransform", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodTransform.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => transformProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => transformProcessor(inst, ctx, json3, params);
   inst._zod.parse = (payload, _ctx) => {
     if (_ctx.direction === "backward") {
       throw new $ZodEncodeError(inst.constructor.name);
@@ -24760,7 +24775,7 @@ function transform(fn) {
 var ZodOptional = /* @__PURE__ */ $constructor("ZodOptional", (inst, def) => {
   $ZodOptional.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => optionalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => optionalProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function optional(innerType) {
@@ -24772,7 +24787,7 @@ function optional(innerType) {
 var ZodExactOptional = /* @__PURE__ */ $constructor("ZodExactOptional", (inst, def) => {
   $ZodExactOptional.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => optionalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => optionalProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function exactOptional(innerType) {
@@ -24784,7 +24799,7 @@ function exactOptional(innerType) {
 var ZodNullable = /* @__PURE__ */ $constructor("ZodNullable", (inst, def) => {
   $ZodNullable.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nullableProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nullableProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function nullable(innerType) {
@@ -24799,7 +24814,7 @@ function nullish2(innerType) {
 var ZodDefault = /* @__PURE__ */ $constructor("ZodDefault", (inst, def) => {
   $ZodDefault.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => defaultProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => defaultProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
   inst.removeDefault = inst.unwrap;
 });
@@ -24815,7 +24830,7 @@ function _default2(innerType, defaultValue) {
 var ZodPrefault = /* @__PURE__ */ $constructor("ZodPrefault", (inst, def) => {
   $ZodPrefault.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => prefaultProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => prefaultProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function prefault(innerType, defaultValue) {
@@ -24830,7 +24845,7 @@ function prefault(innerType, defaultValue) {
 var ZodNonOptional = /* @__PURE__ */ $constructor("ZodNonOptional", (inst, def) => {
   $ZodNonOptional.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nonoptionalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nonoptionalProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function nonoptional(innerType, params) {
@@ -24843,7 +24858,7 @@ function nonoptional(innerType, params) {
 var ZodSuccess = /* @__PURE__ */ $constructor("ZodSuccess", (inst, def) => {
   $ZodSuccess.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => successProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => successProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function success(innerType) {
@@ -24855,7 +24870,7 @@ function success(innerType) {
 var ZodCatch = /* @__PURE__ */ $constructor("ZodCatch", (inst, def) => {
   $ZodCatch.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => catchProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => catchProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
   inst.removeCatch = inst.unwrap;
 });
@@ -24869,7 +24884,7 @@ function _catch2(innerType, catchValue) {
 var ZodNaN = /* @__PURE__ */ $constructor("ZodNaN", (inst, def) => {
   $ZodNaN.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nanProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nanProcessor(inst, ctx, json3, params);
 });
 function nan(params) {
   return _nan(ZodNaN, params);
@@ -24877,7 +24892,7 @@ function nan(params) {
 var ZodPipe = /* @__PURE__ */ $constructor("ZodPipe", (inst, def) => {
   $ZodPipe.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => pipeProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => pipeProcessor(inst, ctx, json3, params);
   inst.in = def.in;
   inst.out = def.out;
 });
@@ -24919,7 +24934,7 @@ var ZodPreprocess = /* @__PURE__ */ $constructor("ZodPreprocess", (inst, def) =>
 var ZodReadonly = /* @__PURE__ */ $constructor("ZodReadonly", (inst, def) => {
   $ZodReadonly.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => readonlyProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => readonlyProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function readonly(innerType) {
@@ -24931,7 +24946,7 @@ function readonly(innerType) {
 var ZodTemplateLiteral = /* @__PURE__ */ $constructor("ZodTemplateLiteral", (inst, def) => {
   $ZodTemplateLiteral.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => templateLiteralProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => templateLiteralProcessor(inst, ctx, json3, params);
 });
 function templateLiteral(parts, params) {
   return new ZodTemplateLiteral({
@@ -24943,7 +24958,7 @@ function templateLiteral(parts, params) {
 var ZodLazy = /* @__PURE__ */ $constructor("ZodLazy", (inst, def) => {
   $ZodLazy.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => lazyProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => lazyProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.getter();
 });
 function lazy(getter) {
@@ -24955,7 +24970,7 @@ function lazy(getter) {
 var ZodPromise = /* @__PURE__ */ $constructor("ZodPromise", (inst, def) => {
   $ZodPromise.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => promiseProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => promiseProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function promise(innerType) {
@@ -24967,7 +24982,7 @@ function promise(innerType) {
 var ZodFunction = /* @__PURE__ */ $constructor("ZodFunction", (inst, def) => {
   $ZodFunction.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => functionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => functionProcessor(inst, ctx, json3, params);
 });
 function _function(params) {
   return new ZodFunction({
@@ -24979,7 +24994,7 @@ function _function(params) {
 var ZodCustom = /* @__PURE__ */ $constructor("ZodCustom", (inst, def) => {
   $ZodCustom.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => customProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => customProcessor(inst, ctx, json3, params);
 });
 function check(fn) {
   const ch = new $ZodCheck({
@@ -26079,13 +26094,13 @@ var PAGES = [
 var ROLES = ["owner", "manager", "cashier", "accountant"];
 var defaultPermissions = () => Object.fromEntries(ROLES.map((r) => [r, PAGES.filter((p) => p.roles.includes(r)).map((p) => p.path)]));
 var baseOf = (path4) => "/" + path4.split("?")[0].split("/")[1];
-var canSee = (db, role, path4) => {
+var canSee = (db, role2, path4) => {
   const base = baseOf(path4);
-  if (base === "/expenses") return canSee(db, role, "/accounts");
-  if (role === "owner") return PAGES.some((p) => p.path === base);
-  return (db.permissions?.[role] || defaultPermissions()[role]).includes(base);
+  if (base === "/expenses") return canSee(db, role2, "/accounts");
+  if (role2 === "owner") return PAGES.some((p) => p.path === base);
+  return (db.permissions?.[role2] || defaultPermissions()[role2]).includes(base);
 };
-var readOnly = (role) => role === "accountant";
+var readOnly = (role2) => role2 === "accountant";
 
 // src/lib/schemas.ts
 var id = external_exports.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
@@ -26219,6 +26234,38 @@ var argsS = {
   setShopPrefs: external_exports.object({ labelCode: external_exports.enum(["barcode", "qr"]).optional(), autoBackupHours: external_exports.number().int().min(0).max(168).optional() }),
   savePermissions: external_exports.object({ role: roleS, pages: external_exports.array(external_exports.string().regex(/^\/[a-z-]*$/)).max(40) })
 };
+
+// src/lib/printers.ts
+var KEY = "printer.role";
+var ROLES2 = ["bills", "labels", "both"];
+var isRole = (x) => ROLES2.includes(x);
+var role = "both";
+function initPrinterRole(search = typeof location !== "undefined" ? location.search : "", store = safeStorage()) {
+  const fromUrl = new URLSearchParams(search).get("printer");
+  if (isRole(fromUrl)) {
+    role = fromUrl;
+    try {
+      store?.setItem(KEY, fromUrl);
+    } catch {
+    }
+  } else {
+    let saved = null;
+    try {
+      saved = store?.getItem(KEY) ?? null;
+    } catch {
+    }
+    role = isRole(saved) ? saved : "both";
+  }
+  return role;
+}
+function safeStorage() {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+initPrinterRole();
 
 // src/lib/format.ts
 var r2 = (n) => Math.round(n * 100) / 100;
@@ -27325,10 +27372,10 @@ var Engine = class _Engine {
     return { ...this.state, drafts: [] };
   }
   async backup(reason) {
-    const json2 = JSON.stringify(this.exportDB());
-    const gz = zlib.gzipSync(json2);
+    const json3 = JSON.stringify(this.exportDB());
+    const gz = zlib.gzipSync(json3);
     const at = (/* @__PURE__ */ new Date()).toISOString();
-    const row = { name: `narayana-backup-${at.slice(0, 19).replace(/[:T]/g, "-")}-v${this.version}.json`, at, v: this.version, size: json2.length, reason };
+    const row = { name: `narayana-backup-${at.slice(0, 19).replace(/[:T]/g, "-")}-v${this.version}.json`, at, v: this.version, size: json3.length, reason };
     await this.repo.putBackup(row, gz, this.keepBackups);
     if (this.copyDir) await this.copyOut(row.name, gz);
     return row;
@@ -27689,17 +27736,220 @@ async function openEngine(cfg, repo) {
 // server/src/app.ts
 import fs2 from "node:fs";
 import zlib2 from "node:zlib";
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 import path3 from "node:path";
+
+// server/src/gdrive.ts
+import crypto2 from "node:crypto";
+var endpoints = {
+  auth: "https://accounts.google.com/o/oauth2/v2/auth",
+  token: "https://oauth2.googleapis.com/token",
+  revoke: "https://oauth2.googleapis.com/revoke",
+  api: "https://www.googleapis.com/drive/v3",
+  upload: "https://www.googleapis.com/upload/drive/v3"
+};
+var SCOPE = "https://www.googleapis.com/auth/drive.file";
+var FOLDER_NAME = "Narayana CRM backups";
+var KEY2 = "gdrive";
+var STATE_MS = 15 * 6e4;
+var DriveError = class extends Error {
+  constructor(msg, reconnect = false) {
+    super(msg);
+    this.reconnect = reconnect;
+  }
+};
+async function readLink(repo) {
+  const raw = await repo.getKV(KEY2);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+var saveLink = (repo, l) => repo.putKV(KEY2, l ? JSON.stringify(l) : null);
+async function driveStatus(repo, cfg) {
+  const l = await readLink(repo);
+  return {
+    available: !!cfg.googleClientId,
+    connected: !!l,
+    email: l?.email,
+    folderUrl: l ? `https://drive.google.com/drive/folders/${l.folderId}` : void 0,
+    lastName: l?.lastName,
+    lastOkAt: l?.lastOkAt,
+    lastError: l?.lastError,
+    keepDays: cfg.driveKeepDays
+  };
+}
+function makeState(secret, staffId, now = Date.now()) {
+  const body = Buffer.from(JSON.stringify({ s: staffId, e: now + STATE_MS, n: crypto2.randomBytes(9).toString("base64url") })).toString("base64url");
+  return body + "." + crypto2.createHmac("sha256", secret).update("gdrive:" + body).digest("base64url");
+}
+function readState(secret, state, now = Date.now()) {
+  const [body, sig] = String(state).split(".");
+  if (!body || !sig) return null;
+  const want = Buffer.from(crypto2.createHmac("sha256", secret).update("gdrive:" + body).digest("base64url")), got = Buffer.from(sig);
+  if (want.length !== got.length || !crypto2.timingSafeEqual(want, got)) return null;
+  try {
+    const j = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    return j.e > now && typeof j.s === "string" ? j.s : null;
+  } catch {
+    return null;
+  }
+}
+function authUrl(cfg, redirectUri, state) {
+  const q = new URLSearchParams({
+    client_id: cfg.googleClientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: SCOPE,
+    access_type: "offline",
+    prompt: "consent",
+    include_granted_scopes: "false",
+    state
+  });
+  return `${endpoints.auth}?${q}`;
+}
+async function google(url2, init) {
+  let r;
+  try {
+    r = await fetch(url2, { ...init, signal: AbortSignal.timeout(15e3) });
+  } catch (e) {
+    throw new DriveError(`Could not reach Google (${init.what}): ${e.message}`);
+  }
+  if (!r.ok) {
+    const t = await r.text().catch(() => "");
+    let why = t.slice(0, 200);
+    try {
+      const j = JSON.parse(t);
+      why = j.error_description || j.error?.message || j.error || why;
+    } catch {
+    }
+    const reconnect = r.status === 401 || /invalid_grant|unauthorized_client|invalid_client/.test(t);
+    throw Object.assign(new DriveError(`Google refused ${init.what} (${r.status}): ${why}`, reconnect), { status: r.status });
+  }
+  return r;
+}
+var json2 = async (r) => await r.json();
+async function tokenCall(cfg, params, what) {
+  const body = new URLSearchParams({ client_id: cfg.googleClientId, client_secret: cfg.googleClientSecret, ...params });
+  return json2(await google(endpoints.token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body, what }));
+}
+async function connect(repo, cfg, code, redirectUri) {
+  if (!cfg.googleClientId) throw new DriveError("Google Drive is not set up on the server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)");
+  const t = await tokenCall(cfg, { grant_type: "authorization_code", code, redirect_uri: redirectUri }, "the sign-in");
+  if (!t.refresh_token) throw new DriveError(`Google did not give a lasting permission. Remove "Narayana" from your Google account's third-party access and connect again.`);
+  if (t.scope && !t.scope.split(" ").includes(SCOPE)) throw new DriveError("The Google Drive box was not ticked on Google's permission screen. Press Connect again and tick it.");
+  const auth = { authorization: `Bearer ${t.access_token}` };
+  let email3;
+  try {
+    email3 = (await json2(await google(`${endpoints.api}/about?fields=user(emailAddress)`, { headers: auth, what: "the account name" }))).user?.emailAddress;
+  } catch {
+  }
+  const old = await readLink(repo);
+  if (old && old.refreshToken !== t.refresh_token) await revoke(old.refreshToken);
+  const folderId = await makeFolder(t.access_token);
+  const link = { refreshToken: t.refresh_token, folderId, email: email3, connectedAt: (/* @__PURE__ */ new Date()).toISOString() };
+  await saveLink(repo, link);
+  return link;
+}
+async function makeFolder(access) {
+  const r = await google(`${endpoints.api}/files?fields=id`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${access}`, "content-type": "application/json" },
+    body: JSON.stringify({ name: FOLDER_NAME, mimeType: "application/vnd.google-apps.folder" }),
+    what: "making the backup folder"
+  });
+  return (await json2(r)).id;
+}
+async function revoke(refreshToken) {
+  try {
+    await fetch(endpoints.revoke, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: refreshToken }), signal: AbortSignal.timeout(1e4) });
+  } catch {
+  }
+}
+async function disconnect(repo) {
+  const l = await readLink(repo);
+  if (!l) return;
+  await revoke(l.refreshToken);
+  await saveLink(repo, null);
+}
+async function driveCopy(repo, cfg, opts = {}) {
+  const link = await readLink(repo);
+  if (!link || !cfg.googleClientId) return null;
+  const now = opts.now ?? Date.now();
+  const latest2 = (await repo.listBackups())[0];
+  if (!latest2 || !opts.force && link.lastName === latest2.name && !link.lastError) return { copied: null, deleted: 0 };
+  let copied = null, deleted = 0;
+  try {
+    const gz = await repo.getBackup(latest2.name);
+    if (!gz) throw new DriveError("The backup to copy has gone from the database");
+    const access = (await tokenCall(cfg, { grant_type: "refresh_token", refresh_token: link.refreshToken }, "the saved permission")).access_token;
+    const name2 = latest2.name + ".gz";
+    try {
+      await upload(access, link.folderId, name2, gz);
+    } catch (e) {
+      if (e.status !== 404) throw e;
+      link.folderId = await makeFolder(access);
+      await upload(access, link.folderId, name2, gz);
+    }
+    copied = name2;
+    deleted = await cleanUp(access, link.folderId, new Date(now - cfg.driveKeepDays * 864e5).toISOString());
+    Object.assign(link, { lastName: latest2.name, lastOkAt: new Date(now).toISOString(), lastError: void 0, lastTryAt: new Date(now).toISOString() });
+    await saveLink(repo, link);
+    return { copied, deleted };
+  } catch (e) {
+    const err = e instanceof DriveError && e.reconnect ? 'Google Drive permission has expired or was removed. Press "Connect Google Drive" again.' : e.message;
+    console.error("Google Drive backup copy failed:", e.message);
+    const cur = await readLink(repo);
+    if (cur && cur.refreshToken === link.refreshToken) await saveLink(repo, { ...cur, folderId: link.folderId, lastError: err, lastTryAt: new Date(now).toISOString() });
+    return { copied, deleted, error: err };
+  }
+}
+async function upload(access, folderId, name2, gz) {
+  const boundary = "narayana" + crypto2.randomBytes(8).toString("hex");
+  const meta3 = JSON.stringify({ name: name2, parents: [folderId], mimeType: "application/gzip", description: "Narayana CRM full backup. To restore: unzip (.gz) and use Backup \u2192 Restore from file." });
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r
+content-type: application/json; charset=UTF-8\r
+\r
+${meta3}\r
+--${boundary}\r
+content-type: application/gzip\r
+\r
+`),
+    gz,
+    Buffer.from(`\r
+--${boundary}--\r
+`)
+  ]);
+  await google(`${endpoints.upload}/files?uploadType=multipart&fields=id`, { method: "POST", headers: { authorization: `Bearer ${access}`, "content-type": `multipart/related; boundary=${boundary}` }, body, what: "the upload" });
+}
+async function cleanUp(access, folderId, before) {
+  const q = `'${folderId}' in parents and trashed = false and name contains 'narayana-backup-' and createdTime < '${before}'`;
+  const r = await json2(await google(
+    `${endpoints.api}/files?${new URLSearchParams({ q, fields: "files(id,name)", pageSize: "200" })}`,
+    { headers: { authorization: `Bearer ${access}` }, what: "listing old backups" }
+  ));
+  let n = 0;
+  for (const f of r.files ?? []) {
+    if (!/^narayana-backup-.*\.json\.gz$/.test(f.name)) continue;
+    await google(`${endpoints.api}/files/${encodeURIComponent(f.id)}`, { method: "DELETE", headers: { authorization: `Bearer ${access}` }, what: "deleting an old backup" });
+    n++;
+  }
+  return n;
+}
 
 // server/src/maintenance.ts
 async function maintenance(repo, engine, cfg, slackMs = 0) {
   await repo.purge(Date.now());
+  let backup = null;
   if (cfg.backupHours > 0) {
     const last = (await repo.listBackups())[0];
-    if (!last || Date.now() - Date.parse(last.at) >= cfg.backupHours * 36e5 - slackMs) return { backup: (await engine.backup("scheduled")).name };
+    if (!last || Date.now() - Date.parse(last.at) >= cfg.backupHours * 36e5 - slackMs) backup = (await engine.backup("scheduled")).name;
   }
-  return { backup: null };
+  const drive = await driveCopy(repo, cfg).catch((e) => ({ copied: null, deleted: 0, error: String(e.message) }));
+  return { backup, drive };
 }
 
 // server/src/app.ts
@@ -27745,13 +27995,13 @@ function createApp({ cfg, repo, engine, startedAt = Date.now() }) {
   const isHttps = (req) => cfg.trustProxy && req.headers["x-forwarded-proto"] === "https" || req.socket.encrypted === true;
   const secureCookie = (req) => cfg.cookieSecure === "auto" ? isHttps(req) : cfg.cookieSecure;
   function send(req, res, status, body, extra = {}) {
-    const json2 = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+    const json3 = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
     res.writeHead(status, { ...SEC, ...isHttps(req) ? { "strict-transport-security": "max-age=31536000; includeSubDomains" } : {}, "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra });
-    res.end(json2);
+    res.end(json3);
   }
-  function download(req, res, json2, name2) {
+  function download(req, res, json3, name2) {
     const gz = /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""));
-    return send(req, res, 200, gz ? zlib2.gzipSync(json2) : json2, { "content-disposition": `attachment; filename="${name2}"`, ...gz ? { "content-encoding": "gzip" } : {} });
+    return send(req, res, 200, gz ? zlib2.gzipSync(json3) : json3, { "content-disposition": `attachment; filename="${name2}"`, ...gz ? { "content-encoding": "gzip" } : {} });
   }
   function readJSON(req, limit) {
     return new Promise((ok, bad) => {
@@ -27814,6 +28064,7 @@ function createApp({ cfg, repo, engine, startedAt = Date.now() }) {
     }
     if (host !== req.headers.host) throw new HttpError(403, "Cross-site request refused");
   }
+  const driveRedirect = (req) => `${cfg.publicUrl || `${isHttps(req) ? "https" : "http"}://${String(req.headers.host || "localhost")}`}/api/gdrive/callback`;
   const me = (s2) => ({ id: s2.id, name: s2.name, role: s2.role, maxDiscountPct: s2.maxDiscountPct, active: s2.active, twoStep: !!s2.totpSecret });
   async function api(req, res, url2) {
     const p = url2.pathname, m = req.method || "GET";
@@ -27821,7 +28072,7 @@ function createApp({ cfg, repo, engine, startedAt = Date.now() }) {
     if (m !== "GET" && m !== "HEAD") sameOrigin(req);
     if (p === "/api/cron" && m === "GET") {
       const want = cfg.cronSecret ? Buffer.from("Bearer " + cfg.cronSecret) : null, got = Buffer.from(String(req.headers.authorization || ""));
-      if (!want || want.length !== got.length || !crypto2.timingSafeEqual(want, got)) throw new HttpError(404, "Not found");
+      if (!want || want.length !== got.length || !crypto3.timingSafeEqual(want, got)) throw new HttpError(404, "Not found");
       const done = await maintenance(repo, engine, cfg, 2 * 36e5);
       return ok({ ok: true, ...done });
     }
@@ -27829,6 +28080,7 @@ function createApp({ cfg, repo, engine, startedAt = Date.now() }) {
       const up = await repo.ping();
       const last = up ? (await repo.listBackups())[0] : void 0;
       const backupLate = cfg.backupHours > 0 && (!last || Date.now() - Date.parse(last.at) > 2 * cfg.backupHours * 36e5);
+      const link = up ? await readLink(repo).catch(() => null) : null;
       return send(req, res, up ? 200 : 503, {
         ok: up,
         storage: repo.kind,
@@ -27836,8 +28088,54 @@ function createApp({ cfg, repo, engine, startedAt = Date.now() }) {
         uptimeSec: Math.round((Date.now() - startedAt) / 1e3),
         lastBackupAt: last?.at ?? null,
         backupLate,
-        backupCopy: engine.copyDir ? engine.copyError ? "failing" : "ok" : "off"
+        backupCopy: engine.copyDir ? engine.copyError ? "failing" : "ok" : "off",
+        driveBackup: link && cfg.googleClientId ? link.lastError ? "failing" : "ok" : "off"
       });
+    }
+    if (p === "/api/gdrive/callback" && m === "GET") {
+      const back = (r) => {
+        res.writeHead(302, { ...SEC, location: `/?drive=${r}#/backup`, "cache-control": "no-store" });
+        res.end();
+      };
+      const staffId = readState(engine.head.secret, url2.searchParams.get("state") || "");
+      const owner = staffId ? engine.staff(staffId) : void 0;
+      if (!owner || !owner.active || owner.role !== "owner") return back("expired");
+      if (url2.searchParams.get("error")) return back("cancelled");
+      const code = url2.searchParams.get("code");
+      if (!code || code.length > 2e3) return back("failed");
+      try {
+        const l = await connect(repo, cfg, code, driveRedirect(req));
+        await engine.audit(owner.id, "backup", `Connected Google Drive backups${l.email ? " (" + l.email + ")" : ""}`);
+        if (!(await repo.listBackups()).length) await engine.backup("manual");
+        await driveCopy(repo, cfg, { force: true });
+        return back("connected");
+      } catch (e) {
+        console.error("Google Drive connect failed:", e.message);
+        return back("failed");
+      }
+    }
+    if (p === "/api/gdrive" && m === "GET") {
+      await need2(req, true);
+      return ok({ ...await driveStatus(repo, cfg), redirectUri: driveRedirect(req) });
+    }
+    if (p === "/api/gdrive/start" && m === "POST") {
+      const w = await need2(req, true);
+      if (!cfg.googleClientId) throw new HttpError(400, "Google Drive is not set up on the server yet (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)");
+      return ok({ url: authUrl(cfg, driveRedirect(req), makeState(engine.head.secret, w.staff.id)) });
+    }
+    if (p === "/api/gdrive/copy" && m === "POST") {
+      await need2(req, true);
+      if (!await readLink(repo)) throw new HttpError(400, "Connect Google Drive first");
+      await engine.backup("manual");
+      const r = await driveCopy(repo, cfg, { force: true });
+      if (r?.error) throw new HttpError(502, r.error);
+      return ok(await driveStatus(repo, cfg));
+    }
+    if (p === "/api/gdrive/disconnect" && m === "POST") {
+      const w = await need2(req, true);
+      await disconnect(repo);
+      await engine.audit(w.staff.id, "backup", "Disconnected Google Drive backups");
+      return ok(await driveStatus(repo, cfg));
     }
     if (p === "/api/hello" && m === "GET") {
       const s2 = engine.state.shop;
@@ -27954,9 +28252,9 @@ function createApp({ cfg, repo, engine, startedAt = Date.now() }) {
       await need2(req, true);
       const name2 = decodeURIComponent(p.slice("/api/backups/".length));
       if (!/^[\w.-]{1,120}$/.test(name2)) throw new HttpError(400, "Bad name");
-      const json2 = await engine.readBackup(name2);
-      if (!json2) throw new HttpError(404, "No such backup");
-      return download(req, res, json2, name2);
+      const json3 = await engine.readBackup(name2);
+      if (!json3) throw new HttpError(404, "No such backup");
+      return download(req, res, json3, name2);
     }
     if (p === "/api/export" && m === "GET") {
       await need2(req, true);
