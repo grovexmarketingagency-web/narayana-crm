@@ -47,7 +47,7 @@ export default function Alterations() {
         <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={!!edit.paid} onChange={e => setEdit({ ...edit, paid: e.target.checked })} />Charge paid now</label>
       </div>}
     </Modal>
-    <Modal open={!!slip} onClose={() => setSlip(null)} title="Alteration slip" footer={<Button variant="primary" onClick={() => printPage(toast.err)}><Printer size={16} />Print</Button>}>
+    <Modal open={!!slip} onClose={() => setSlip(null)} title="Alteration slip" footer={<Button variant="primary" onClick={() => printPage(toast.err, 'bill')}><Printer size={16} />Print</Button>}>
       {slip && <div className="print-area"><div className="receipt mx-auto p-3"><div className="text-center text-[14px] font-bold">{db.shop.name.toUpperCase()}</div><div className="text-center">ALTERATION SLIP</div>
         <div className="my-1 border-t border-dashed border-black" /><div>Slip: {slip.no}</div><div>Customer: {slip.customerName} {slip.mobile}</div><div>Item: {slip.item}</div><div>Work: {slip.work}</div>
         <div>Due: {d(slip.dueDate)}</div><div>Charge: ₹{slip.charge} {slip.paid ? '(paid)' : '(pay at pickup)'}</div><div className="my-1 border-t border-dashed border-black" /><div className="text-center">Please bring this slip at pickup</div></div></div>}

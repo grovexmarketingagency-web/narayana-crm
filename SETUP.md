@@ -58,3 +58,16 @@ bills, purchases, accounts and suppliers are the same everywhere.
 - Products → Import template → fill in Excel → Import CSV (or add products one by one; SKU and barcode are automatic).
 - Barcode labels → "One per piece in stock" → print.
 - Backup & export → Reset is in Settings → Backup tab if you want to clear demo data first.
+
+## Two printers on one computer (bill printer + label printer)
+
+A web page cannot choose a printer, and Chrome started with `--kiosk-printing` sends every print to the
+default printer. So the shop computer uses two Chrome windows, made by `scripts/windows/printer-shortcuts.bat`:
+
+- **Narayana Billing**: `--kiosk-printing`, opens `/?printer=bills#/billing`. Bills print straight to the
+  Windows default printer (the script makes the XP-80 the default). Label printing is blocked in this window.
+- **Narayana Labels**: normal print box, opens `/?printer=labels#/labels`. Pick the TSC label printer once;
+  Chrome remembers it. Bill printing is blocked in this window.
+
+The script checks `/api/health` first and stops if the database is not reachable. Each window can also be
+switched in Settings → Shop & bill → Printer for this window.

@@ -5,6 +5,7 @@ import { Printer, HelpCircle } from 'lucide-react'
 import { useStore, api } from '../lib/store'
 import { currentRoute } from '../lib/router'
 import { inr, printPage } from '../lib/format'
+import { usePrinterRole } from '../lib/usePrinterRole'
 import { Button, Card, Input, Select, PageHeader, Field, toast } from '../components/ui'
 
 export function QR({ text, size = 72 }: { text: string; size?: number }) {
@@ -47,6 +48,7 @@ export default function Labels() {
   const pageH = 25 + rowGap
   const rowW = 2 * 40 + gap
   const [help, setHelp] = useState(false)
+  const role = usePrinterRole()
   const [sec, setSec] = useState('')
   const secs = [...new Set(db.products.map(p => p.category))].sort()
   const secOf = (productId: string) => db.products.find(p => p.id === productId)?.category || ''
@@ -58,16 +60,20 @@ export default function Labels() {
   const labels = vs.flatMap(v => Array.from({ length: copies[v.id] ?? 0 }, () => v))
   return <>
     <PageHeader title="Barcode labels" sub={pur ? `Labels for purchase ${pur.no}: one per piece received` : 'Print one label or a whole batch. Scanning it at the counter adds the exact size and colour.'}
-      actions={<><Button variant="ghost" onClick={() => setHelp(!help)} aria-expanded={help}><HelpCircle size={16} />Printer not asked?</Button>
-        <Button variant="primary" disabled={!labels.length} onClick={() => printPage(toast.err)}><Printer size={16} />Print {labels.length} label{labels.length === 1 ? '' : 's'}</Button></>} />
-    {help && <div className="no-print mb-4 rounded-lg border border-gold/40 bg-gold/10 p-4 text-sm leading-relaxed">
-      <p className="font-medium">If the screen flashes and nothing asks for a printer, this Chrome window is in direct-print mode (<code>--kiosk-printing</code>), which sends everything to the bill printer.</p>
+      actions={<><Button variant="ghost" onClick={() => setHelp(!help)} aria-expanded={help}><HelpCircle size={16} />Labels going to the bill printer?</Button>
+        <Button variant="primary" disabled={!labels.length} onClick={() => { if (!printPage(toast.err, 'label')) setHelp(true) }}><Printer size={16} />Print {labels.length} label{labels.length === 1 ? '' : 's'}</Button></>} />
+    {role === 'bills' && <div role="alert" className="no-print mb-4 rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
+      <p className="font-medium">This window prints only bills (to the bill printer). Labels will not print from here.</p>
+      <p className="mt-1">Open the <b>Narayana Labels</b> shortcut on the desktop to print these labels on the label printer. ബാർകോഡ് print-ന് desktop-ലെ "Narayana Labels" തുറക്കുക.</p>
+    </div>}
+    {(help || role === 'both') && <div className="no-print mb-4 rounded-lg border border-gold/40 bg-gold/10 p-4 text-sm leading-relaxed">
+      <p className="font-medium">{role === 'both' ? 'This window is not set up for a printer yet. If bills print here straight away with no print box, labels will also go to the bill printer.' : 'How the two printers work'}</p>
+      <p className="mt-1">A browser window cannot choose a printer by itself, so the shop uses two desktop shortcuts, made once by <code>printer-shortcuts.bat</code>:</p>
       <ol className="mt-2 list-decimal space-y-1 pl-5">
-        <li>Close this window and open the <b>Narayana Labels</b> shortcut on the desktop (made by <code>printer-shortcuts.bat</code>).</li>
-        <li>Press Print. In the print box, set <b>Destination</b> to the label printer (TSC TE244) once. Chrome remembers it next time.</li>
-        <li>Keep using the <b>Narayana Billing</b> shortcut for bills: it still prints straight to the bill printer.</li>
+        <li><b>Narayana Billing</b>: bills go straight to the bill printer (XP-80). This window refuses to print labels.</li>
+        <li><b>Narayana Labels</b>: opens this screen. Press Print, set <b>Destination</b> to the label printer (TSC) once, and Chrome remembers it.</li>
       </ol>
-      <p className="mt-2 text-muted">ബാർകോഡ് print-ന് "Narayana Labels" shortcut തുറക്കുക. ബില്ലിന് "Narayana Billing" തന്നെ.</p>
+      <p className="mt-2 text-muted">ബില്ല് "Narayana Billing" window-ൽ, ബാർകോഡ് "Narayana Labels" window-ൽ. രണ്ടും desktop-ൽ ഉണ്ട്. Settings → Shop &amp; bill-ൽ ഈ window ഏത് printer-ന് എന്ന് മാറ്റാം.</p>
     </div>}
     <div className="grid gap-4 lg:grid-cols-[420px_1fr]">
       <Card className="no-print">
