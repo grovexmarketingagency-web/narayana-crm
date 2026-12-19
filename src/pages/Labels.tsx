@@ -27,10 +27,11 @@ export function Barcode({ text, height = 34, width = 1.4 }: { text: string; heig
 
 // label printer adjustments are remembered on this computer, so staff set them once
 const rowsOf2 = <T,>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / 2) }, (_, i) => xs.slice(i * 2, i * 2 + 2))
-// v2: defaults measured on the shop's TSC with the "label 40x25 2up (3.27 x 1.10 in)" paper (28 mm per row = 25 mm label + 3 mm gap);
 // the new key prefix drops older guesses saved on this computer
-const PREF = 'labels.v2.'
-export const TSC_DEFAULTS = { shift: 0, vshift: -2, pshift: 4, gap: 3, rowGap: 3 }
+// v3 (2026-12-19): the TSC finds the paper gap itself, so no row gap; content kept in the top 21 mm
+// of each 25 mm sticker so small feed errors never cut the barcode number. New key drops old saved values.
+const PREF = 'labels.v3.'
+export const TSC_DEFAULTS = { shift: 0, vshift: -4, pshift: 4, gap: 3, rowGap: 0 }
 function usePref(key: keyof typeof TSC_DEFAULTS): [number, (n: number) => void] {
   const def = TSC_DEFAULTS[key]
   const [v, setV] = useState(() => { try { const x = localStorage.getItem(PREF + key); return x === null || isNaN(+x) ? def : +x } catch { return def } })
@@ -114,7 +115,7 @@ export default function Labels() {
           {two && <Field label="Move print sideways, mm (− = left, + = right)"><Input type="number" min={-8} max={5} step={0.5} value={shift} onChange={e => setShift(Math.max(-8, Math.min(5, Number(e.target.value) || 0)))} /></Field>}
           {two && <Field label="Move print up/down, mm (− = up, + = down)"><Input type="number" min={-6} max={6} step={0.5} value={vshift} onChange={e => setVshift(Math.max(-6, Math.min(6, Number(e.target.value) || 0)))} /></Field>}
           <Field label="Move only the price left, mm (0 = at the right edge)"><Input type="number" min={0} max={10} step={0.5} value={pshift} onChange={e => setPshift(Math.max(0, Math.min(10, Number(e.target.value) || 0)))} /></Field>
-          {two && <Field label="Gap between rows, mm (labels creep up or down the roll? set this to the paper gap, e.g. 3)"><Input type="number" min={0} max={10} step={0.5} value={rowGap} onChange={e => setRowGap(Math.max(0, Math.min(10, Number(e.target.value) || 0)))} /></Field>}
+          {two && <Field label="Gap between rows, mm (keep 0 for the TSC: it finds the gap between stickers itself)"><Input type="number" min={0} max={10} step={0.5} value={rowGap} onChange={e => setRowGap(Math.max(0, Math.min(10, Number(e.target.value) || 0)))} /></Field>}
           {two && <Field label={`Gap between labels, mm (paper size to set in the printer: ${rowW} × ${pageH} mm)`}><Input type="number" min={0} max={10} step={0.5} value={gap} onChange={e => setGap(Math.max(0, Math.min(10, Number(e.target.value) || 0)))} /></Field>}
           <Field label="Code type"><Select value={code} onChange={e => api.saveShop({ ...db.shop, labelCode: e.target.value as 'barcode' | 'qr' })}><option value="barcode">Barcode (scanner gun)</option><option value="qr">QR code (phone camera / 2D scanner)</option></Select></Field>
           <div className="flex flex-wrap gap-2 sm:col-span-2"><Button size="sm" onClick={() => setCopies(Object.fromEntries(vs.map(v => [v.id, Math.max(0, Math.ceil(v.stock))])))}>One per piece in stock</Button>
@@ -139,7 +140,7 @@ export default function Labels() {
                   </div>
                   <div className="min-w-0 text-[8px]"><div className="truncate font-bold">{p.name}{[v.size, v.colour].filter(Boolean).length ? ' · ' + [v.size, v.colour].filter(Boolean).join(' · ') : ''}</div>
                     <div className="flex items-baseline justify-between gap-1"><span className="truncate font-mono text-[7px] font-bold">{v.sku || v.barcode}</span><span className={`shrink-0 whitespace-nowrap font-bold ${two ? 'text-[11px]' : 'text-[13px]'}`} style={{ marginRight: pshift + 'mm' }}>{inr(v.mrp)}{p.unit === 'm' ? '/m' : ''}</span></div></div>
-                  <div className="flex shrink-0 flex-col items-center"><Barcode text={v.barcode} height={layout === 'a4' ? 46 : two ? 15 : 26} width={layout === 'a4' ? 1.6 : two ? 0.9 : 1.2} /><div className="mt-px font-mono text-[7.5px] font-bold leading-none">{v.barcode}</div></div></div>}
+                  <div className="flex shrink-0 flex-col items-center"><Barcode text={v.barcode} height={layout === 'a4' ? 46 : two ? 13 : 26} width={layout === 'a4' ? 1.6 : two ? 0.9 : 1.2} /><div className="mt-px font-mono text-[7.5px] font-bold leading-none">{v.barcode}</div></div></div>}
             </div>
             return <div key={i} style={{ display: 'contents' }}>{box}</div> })
             // one row of two labels = one printed page of exactly the row's size, so nothing can creep from row to row
