@@ -61,7 +61,8 @@ export async function labelsPdf(db: DB, labels: Variant[], o: LabelPdfOpts): Pro
     const pr = fit(doc, price, w * 0.6, 8.5 * big); const prW = doc.getTextWidth(pr)
     doc.text(pr, x + w - o.pshift - prW, y)
     doc.setFont('courier', 'bold'); doc.text(fit(doc, v.sku || v.barcode, Math.max(4, w - o.pshift - prW - 1), 5.2 * big), x, y)
-    const bcH = o.layout === 'a4' ? 14 : 7.5, bcTop = y0 + H - bcH - 2.6
+    // two-across: keep everything in the top ~21.5 mm of the 25 mm sticker (feed tolerance at the bottom)
+    const bcH = o.layout === 'a4' ? 14 : o.layout === 'roll2' ? 6.5 : 7.5, bcTop = y0 + H - bcH - (o.layout === 'roll2' ? 5.6 : 2.6)
     const bcW = Math.min(w, o.layout === 'a4' ? 56 : 34)
     doc.addImage(await img(v.barcode), 'PNG', x + (w - bcW) / 2, bcTop, bcW, bcH)
     doc.setFontSize(5.6 * big); doc.text(v.barcode, x + w / 2, bcTop + bcH + 2, { align: 'center' })
