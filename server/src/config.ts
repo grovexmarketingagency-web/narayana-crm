@@ -14,6 +14,12 @@ export interface Config {
   sessionHours: number; backupHours: number; keepBackups: number
   /** a second folder that gets a file copy of every backup (pen drive, second disk, or a Google Drive / OneDrive synced folder) */
   backupCopyDir?: string
+  /** Google Drive copy of the nightly backup: the OAuth client made in Google Cloud Console (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) */
+  googleClientId?: string; googleClientSecret?: string
+  /** Drive backups older than this many days are deleted */
+  driveKeepDays: number
+  /** the app's public address (e.g. https://narayana.example.com), used for Google's return address; the request's own address when empty */
+  publicUrl?: string
   trustProxy: boolean; cookieSecure: 'auto' | boolean
   production: boolean
   loginTries: number
@@ -36,6 +42,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, root = process.
   if (databaseUrl && !/^postgres(ql)?:\/\//.test(databaseUrl)) throw new Error('DATABASE_URL must start with postgres:// or postgresql://')
   if (databaseUrl && mongoUri) throw new Error('Set only one of DATABASE_URL and MONGODB_URI')
   if (env.CRON_SECRET && env.CRON_SECRET.length < 16) throw new Error('CRON_SECRET must be at least 16 characters')
+  // the Google settings never stop the server from starting (billing matters more): when they are incomplete the Backup screen says so
+  const gId = env.GOOGLE_CLIENT_ID?.trim() || '', gSecret = env.GOOGLE_CLIENT_SECRET?.trim() || ''
+  const pu = (env.PUBLIC_URL || '').trim().replace(/\/+$/, ''), publicUrl = /^https?:\/\/[^/\s]+$/.test(pu) ? pu : undefined
   const production = env.NODE_ENV === 'production'
   if (production && bool(env.SEED_DEMO) && !bool(env.ALLOW_DEMO_IN_PRODUCTION)) throw new Error('SEED_DEMO is on in production. Demo PINs are public, so set OWNER_PIN instead (or ALLOW_DEMO_IN_PRODUCTION=1 for a demo server).')
   return {
@@ -53,6 +62,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, root = process.
     backupHours: num(env, 'BACKUP_HOURS', 24, 0, 24 * 7),
     keepBackups: num(env, 'KEEP_BACKUPS', 30, 1, 1000),
     backupCopyDir: env.BACKUP_COPY_DIR ? path.resolve(root, env.BACKUP_COPY_DIR) : undefined,
+    googleClientId: gId && gSecret ? gId : undefined, googleClientSecret: gId && gSecret ? gSecret : undefined,
+    driveKeepDays: Math.min(3650, Math.max(1, Math.round(Number(env.DRIVE_KEEP_DAYS) || 30))),
+    publicUrl,
     trustProxy: bool(env.TRUST_PROXY),
     cookieSecure: env.COOKIE_SECURE === undefined || env.COOKIE_SECURE === 'auto' ? 'auto' : bool(env.COOKIE_SECURE),
     production,

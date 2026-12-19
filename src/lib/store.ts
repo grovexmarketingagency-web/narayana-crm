@@ -180,12 +180,18 @@ export async function syncNow(): Promise<void> {
 }
 const label = (op: QueuedOp) => op.name === 'checkout' ? 'a bill' : op.name.replace(/([A-Z])/g, ' $1').toLowerCase()
 
+export interface DriveStatus { available: boolean; connected: boolean; email?: string; folderUrl?: string; lastName?: string; lastOkAt?: string; lastError?: string; keepDays: number; redirectUri?: string }
 export const serverApi = {
   listBackups: async () => (await req<{ name: string; size: number; at: string }[]>('/backups')).map(b => ({ file: b.name, size: b.size, at: b.at })),
   backupNow: async () => { try { await req('/backups', { method: 'POST', body: '{}' }); return true } catch { return false } },
   backupUrl: (file: string) => `${API}/backups/${encodeURIComponent(file)}`,
   exportUrl: () => `${API}/export`,
-  health: () => req<{ ok: boolean; storage: 'mongo' | 'sqlite'; lastBackupAt: string | null; backupLate: boolean; backupCopy: 'ok' | 'failing' | 'off' }>('/health'),
+  health: () => req<{ ok: boolean; storage: 'mongodb' | 'sqlite' | 'postgres'; lastBackupAt: string | null; backupLate: boolean; backupCopy: 'ok' | 'failing' | 'off'; driveBackup?: 'ok' | 'failing' | 'off' }>('/health'),
+  /* copy of the nightly backup in the owner's Google Drive */
+  drive: () => req<DriveStatus>('/gdrive'),
+  driveStart: () => req<{ url: string }>('/gdrive/start', { method: 'POST', body: '{}' }),
+  driveCopyNow: () => req<DriveStatus>('/gdrive/copy', { method: 'POST', body: '{}' }, 30000),
+  driveDisconnect: () => req<DriveStatus>('/gdrive/disconnect', { method: 'POST', body: '{}' }),
   /* two-step login for the owner (authenticator app codes) */
   twoStepSetup: () => req<{ secret: string; uri: string }>('/2fa/setup', { method: 'POST', body: '{}' }),
   twoStepEnable: (code: string) => req('/2fa/enable', { method: 'POST', body: JSON.stringify({ code }) }),

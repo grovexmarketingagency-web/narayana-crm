@@ -12,6 +12,7 @@ type HeadDoc = Head & { _id: 'head' }
 type OpDoc = Omit<OpRow, 'id'> & { _id: string; saved: Date }
 type SessDoc = { _id: string; staffId: string; exp: Date }
 type BackupDoc = BackupRow & { _id: string; gz: Binary }
+type KvDoc = { _id: string; v: string }
 
 const noTransactions = (e: unknown) => {
   // driver 7 wraps the server's "Transaction numbers…" (code 20) in a "does not support retryable writes" error
@@ -31,7 +32,7 @@ export class MongoRepo implements Repo {
   private get c() {
     return {
       head: this.db.collection<HeadDoc>('head'), records: this.db.collection<RecDoc>('records'), oplog: this.db.collection<OpDoc>('oplog'),
-      sessions: this.db.collection<SessDoc>('sessions'), backups: this.db.collection<BackupDoc>('backups'),
+      sessions: this.db.collection<SessDoc>('sessions'), backups: this.db.collection<BackupDoc>('backups'), kv: this.db.collection<KvDoc>('kv'),
     }
   }
   async init() {
@@ -100,6 +101,11 @@ export class MongoRepo implements Repo {
     return (await this.c.backups.find({}, { projection: { gz: 0 } }).sort({ at: -1 }).toArray()).map(b => ({ name: b.name, at: b.at, v: b.v, size: b.size, reason: b.reason }))
   }
   async getBackup(name: string) { const b = await this.c.backups.findOne({ _id: name }); return b ? Buffer.from(b.gz.buffer) : null }
+  async getKV(key: string) { return (await this.c.kv.findOne({ _id: key }))?.v ?? null }
+  async putKV(key: string, value: string | null) {
+    if (value === null) await this.c.kv.deleteOne({ _id: key })
+    else await this.c.kv.replaceOne({ _id: key }, { v: value }, { upsert: true })
+  }
   async purge() { /* MongoDB removes expired sessions and old operation ids itself (TTL indexes) */ }
   async ping() { try { await this.db.command({ ping: 1 }); return true } catch { return false } }
   async close() { await this.client.close() }
