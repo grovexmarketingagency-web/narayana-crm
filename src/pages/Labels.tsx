@@ -27,9 +27,14 @@ export function Barcode({ text, height = 34, width = 1.4 }: { text: string; heig
 
 // label printer adjustments are remembered on this computer, so staff set them once
 const rowsOf2 = <T,>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / 2) }, (_, i) => xs.slice(i * 2, i * 2 + 2))
-function usePref(key: string, def: number): [number, (n: number) => void] {
-  const [v, setV] = useState(() => { try { const x = localStorage.getItem('labels.' + key); return x === null || isNaN(+x) ? def : +x } catch { return def } })
-  return [v, (n: number) => { setV(n); try { localStorage.setItem('labels.' + key, String(n)) } catch { /* private window */ } }]
+// v2: defaults measured on the shop's TSC with the "label 40x25 2up (3.27 x 1.10 in)" paper (28 mm per row = 25 mm label + 3 mm gap);
+// the new key prefix drops older guesses saved on this computer
+const PREF = 'labels.v2.'
+export const TSC_DEFAULTS = { shift: 0, vshift: -2, pshift: 4, gap: 3, rowGap: 3 }
+function usePref(key: keyof typeof TSC_DEFAULTS): [number, (n: number) => void] {
+  const def = TSC_DEFAULTS[key]
+  const [v, setV] = useState(() => { try { const x = localStorage.getItem(PREF + key); return x === null || isNaN(+x) ? def : +x } catch { return def } })
+  return [v, (n: number) => { setV(n); try { localStorage.setItem(PREF + key, String(n)) } catch { /* private window */ } }]
 }
 
 // Edge says so in its user agent ("Edg/") and in its brand list; installed Edge apps too
@@ -45,11 +50,11 @@ export default function Labels() {
   const [pid, setPid] = useState(q.get('p') || (one ? db.variants.find(v => v.id === one)?.productId || '' : ''))
   const [copies, setCopies] = useState<Record<string, number>>(() => pur ? Object.fromEntries(pur.lines.map(l => [l.variantId, Math.ceil(l.qty)])) : one ? { [one]: 1 } : {})
   const [layout, setLayout] = useState<'roll' | 'roll2' | 'a4'>('roll2')
-  const [shift, setShift] = usePref('shift', 0)     // moves everything on the label sideways, mm (negative = left), to match how the roll sits in the printer
-  const [vshift, setVshift] = usePref('vshift', 0)   // − squeezes the label up from the bottom, + pushes it down, mm; never moves anything off the label
-  const [pshift, setPshift] = usePref('pshift', 4)   // moves only the price left, mm, away from the right edge
-  const [gap, setGap] = usePref('gap', 3)       // space between labels on the roll, mm
-  const [rowGap, setRowGap] = usePref('rowGap', 0) // paper between one row of labels and the next, mm; only needed when the printer driver does not skip it itself
+  const [shift, setShift] = usePref('shift')     // moves everything on the label sideways, mm (negative = left), to match how the roll sits in the printer
+  const [vshift, setVshift] = usePref('vshift')   // − squeezes the label up from the bottom, + pushes it down, mm; never moves anything off the label
+  const [pshift, setPshift] = usePref('pshift')   // moves only the price left, mm, away from the right edge
+  const [gap, setGap] = usePref('gap')       // space between labels on the roll, mm
+  const [rowGap, setRowGap] = usePref('rowGap') // paper between one row of labels and the next, mm; only needed when the printer driver does not skip it itself
   const two = layout === 'roll2'
   const pageH = 25 + rowGap
   const rowW = 2 * 40 + gap
@@ -113,7 +118,8 @@ export default function Labels() {
           {two && <Field label={`Gap between labels, mm (paper size to set in the printer: ${rowW} × ${pageH} mm)`}><Input type="number" min={0} max={10} step={0.5} value={gap} onChange={e => setGap(Math.max(0, Math.min(10, Number(e.target.value) || 0)))} /></Field>}
           <Field label="Code type"><Select value={code} onChange={e => api.saveShop({ ...db.shop, labelCode: e.target.value as 'barcode' | 'qr' })}><option value="barcode">Barcode (scanner gun)</option><option value="qr">QR code (phone camera / 2D scanner)</option></Select></Field>
           <div className="flex flex-wrap gap-2 sm:col-span-2"><Button size="sm" onClick={() => setCopies(Object.fromEntries(vs.map(v => [v.id, Math.max(0, Math.ceil(v.stock))])))}>One per piece in stock</Button>
-            <Button size="sm" onClick={() => setCopies(Object.fromEntries(vs.map(v => [v.id, 1])))}>One of each</Button><Button size="sm" variant="ghost" onClick={() => setCopies({})}>Clear</Button></div>
+            <Button size="sm" onClick={() => setCopies(Object.fromEntries(vs.map(v => [v.id, 1])))}>One of each</Button><Button size="sm" variant="ghost" onClick={() => setCopies({})}>Clear</Button>
+            {two && <Button size="sm" variant="ghost" title="Put the print position back to the values that fit the TSC 40x25 2-up roll" onClick={() => { setShift(TSC_DEFAULTS.shift); setVshift(TSC_DEFAULTS.vshift); setPshift(TSC_DEFAULTS.pshift); setGap(TSC_DEFAULTS.gap); setRowGap(TSC_DEFAULTS.rowGap); toast.ok('Label position reset for the TSC roll') }}>Reset position for TSC</Button>}</div>
         </div>
         <ul className="max-h-[60vh] divide-y divide-border overflow-auto">{vs.map(v => { const p = db.products.find(x => x.id === v.productId)!; return <li key={v.id} className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
           <span className="min-w-0"><span className="block truncate font-medium">{p.name}</span><span className="text-xs text-muted">{!sec && <>{p.category} · </>}{[v.size, v.colour].filter(Boolean).join(' / ')} · {v.barcode} · stock {v.stock}</span></span>
