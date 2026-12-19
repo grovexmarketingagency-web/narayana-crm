@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
 import JsBarcode from 'jsbarcode'
-import { Printer, HelpCircle, FileDown } from 'lucide-react'
+import { Printer, HelpCircle, FileDown, ExternalLink } from 'lucide-react'
 import { useStore, api } from '../lib/store'
 import { currentRoute } from '../lib/router'
 import { inr, printPage } from '../lib/format'
@@ -32,6 +32,8 @@ function usePref(key: string, def: number): [number, (n: number) => void] {
   return [v, (n: number) => { setV(n); try { localStorage.setItem('labels.' + key, String(n)) } catch { /* private window */ } }]
 }
 
+const inChromeOnWindows = typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent) && !/Edg\//.test(navigator.userAgent)
+
 export default function Labels() {
   const { db } = useStore()
   const q = new URLSearchParams(currentRoute().split('?')[1] || '')
@@ -58,7 +60,7 @@ export default function Labels() {
       const { labelsPdf } = await import('../lib/labelPdf')
       const doc = await labelsPdf(db, labels.slice(0, 2000), { layout, gap, rowGap, shift, pshift, code })
       doc.save(`labels-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.pdf`)
-      toast.ok('Labels PDF saved. Open it in Microsoft Edge, press Ctrl+P and choose the TSC label printer.')
+      toast.ok('Labels PDF saved. In Downloads, right-click it → Open with → Microsoft Edge (not Chrome), then Ctrl+P and choose the TSC printer.')
     } catch (e) { toast.err('Could not make the PDF: ' + (e as Error).message) } finally { setPdfBusy(false) }
   }
   const [sec, setSec] = useState('')
@@ -73,6 +75,8 @@ export default function Labels() {
   return <>
     <PageHeader title="Barcode labels" sub={pur ? `Labels for purchase ${pur.no}: one per piece received` : 'Print one label or a whole batch. Scanning it at the counter adds the exact size and colour.'}
       actions={<><Button variant="ghost" onClick={() => setHelp(!help)} aria-expanded={help}><HelpCircle size={16} />Labels going to the bill printer?</Button>
+        {inChromeOnWindows && <a href={`microsoft-edge:${location.origin}/?printer=labels#${currentRoute()}`} title="Opens this screen in Microsoft Edge, which shows a print box so you can choose the TSC label printer. Chrome on this computer prints everything on the bill printer."
+          className="inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-on-accent hover:bg-accent-strong"><ExternalLink size={16} />Print labels in Edge</a>}
         <Button disabled={!labels.length || pdfBusy} onClick={pdf} title="Save the labels as a PDF and print it from Microsoft Edge on the label printer. Works even when Chrome prints everything on the bill printer."><FileDown size={16} />{pdfBusy ? 'Making PDF…' : 'PDF for label printer'}</Button>
         <Button variant="primary" disabled={!labels.length} onClick={() => { if (!printPage(toast.err, 'label')) setHelp(true) }}><Printer size={16} />Print {labels.length} label{labels.length === 1 ? '' : 's'}</Button></>} />
     {role === 'bills' && <div role="alert" className="no-print mb-4 rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
@@ -86,8 +90,8 @@ export default function Labels() {
         <li><b>Narayana Billing</b>: bills go straight to the bill printer (XP-80). This window refuses to print labels.</li>
         <li><b>Narayana Labels</b>: opens this screen. Press Print, set <b>Destination</b> to the label printer (TSC) once, and Chrome remembers it.</li>
       </ol>
-      <p className="mt-2"><b>Easiest way, works in any window:</b> press <b>PDF for label printer</b>. Open the saved file in <b>Microsoft Edge</b> (Downloads → right-click the file → Open with → Microsoft Edge), press <b>Ctrl+P</b>, choose the <b>TSC</b> printer, set Margins to None and Scale to Actual size / 100%, and print.</p>
-      <p className="mt-1 text-muted">ബാർകോഡ്: "PDF for label printer" അമർത്തുക → ഫയൽ Microsoft Edge-ൽ തുറക്കുക → Ctrl+P → TSC printer തിരഞ്ഞെടുക്കുക → Print.</p>
+      <p className="mt-2"><b>Easiest way:</b> press <b>Print labels in Edge</b>. This screen opens in Microsoft Edge (log in once). Press Print there, choose the <b>TSC</b> printer and Margins None. Edge remembers the TSC. Keep Chrome for bills. Or press <b>PDF for label printer</b> and open the file with Edge (right-click → Open with → Microsoft Edge), never in Chrome.</p>
+      <p className="mt-1 text-muted">ബാർകോഡ്: "Print labels in Edge" അമർത്തുക → Edge-ൽ login → Print → TSC printer തിരഞ്ഞെടുക്കുക. ബില്ല് Chrome-ൽ തന്നെ.</p>
       <p className="mt-2 text-muted">ബില്ല് "Narayana Billing" window-ൽ, ബാർകോഡ് "Narayana Labels" window-ൽ. രണ്ടും desktop-ൽ ഉണ്ട്. Settings → Shop &amp; bill-ൽ ഈ window ഏത് printer-ന് എന്ന് മാറ്റാം.</p>
     </div>}
     <div className="grid gap-4 lg:grid-cols-[420px_1fr]">
