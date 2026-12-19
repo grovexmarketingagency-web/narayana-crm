@@ -7,6 +7,7 @@ const emit = () => subs.forEach(f => f())
 export function go(path: string) {
   if (path === route) return
   route = path; emit()
+  try { window.scrollTo(0, 0) } catch { /* no window */ }
   try { if (location.hash.replace(/^#/, '') !== path) location.hash = path } catch { /* sandboxed */ }
 }
 if (typeof window !== 'undefined') {

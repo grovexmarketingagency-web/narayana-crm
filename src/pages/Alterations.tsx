@@ -35,7 +35,7 @@ export default function Alterations() {
       if (!edit?.customerName?.trim() || !edit.item?.trim() || !edit.dueDate) return toast.err('Customer, item and due date are needed')
       const cu = db.customers.find(c => c.mobile === edit.mobile); api.saveAlteration({ ...edit, customerId: cu?.id } as Alteration); setEdit(null)
     }}>Save slip</Button></>}>
-      {edit && <div className="grid gap-3 sm:grid-cols-2">
+      {edit && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Customer mobile"><Input inputMode="tel" value={edit.mobile || ''} onChange={e => { const m = e.target.value.replace(/\D/g, '').slice(0, 10); const cu = db.customers.find(c => c.mobile === m); setEdit({ ...edit, mobile: m, customerName: cu ? cu.name : edit.customerName }) }} /></Field>
         <Field label="Customer name"><Input value={edit.customerName || ''} onChange={e => setEdit({ ...edit, customerName: e.target.value })} /></Field>
         <Field label="Item"><Input value={edit.item || ''} placeholder="e.g. Saree blouse" onChange={e => setEdit({ ...edit, item: e.target.value })} /></Field>

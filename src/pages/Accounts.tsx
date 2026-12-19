@@ -31,7 +31,7 @@ export default function Accounts() {
   const supDue = db.suppliers.reduce((s, x) => s + supplierDue(db, x.id), 0), custDue = db.customers.reduce((s, c) => s + c.balance, 0)
   const ledger = party.kind === 'customer' ? customerLedger(db, party.id) : supplierLedger(db, party.id)
   const ex = (fn: () => void) => { if (!blockedDownload(toast.err)) fn() }
-  const entryForm = (kind: 'income' | 'expense') => !ro && <Card className="mb-4 p-4"><form className="grid items-end gap-3 sm:grid-cols-6" onSubmit={e => { e.preventDefault()
+  const entryForm = (kind: 'income' | 'expense') => !ro && <Card className="mb-4 p-4"><form className="grid grid-cols-1 items-end gap-3 sm:grid-cols-6" onSubmit={e => { e.preventDefault()
     if (!(+f.amount > 0) || !f.category.trim()) return toast.err('Enter a category and an amount')
     const row = { at: new Date(f.at + 'T12:00:00').toISOString(), category: f.category, amount: +f.amount, note: f.note, mode: f.mode }
     if (kind === 'income') api.addIncome(row); else api.addExpense(row); setF({ ...f, amount: '', note: '' }); toast.ok(kind === 'income' ? 'Income saved' : 'Expense saved') }}>
@@ -69,7 +69,7 @@ export default function Accounts() {
     {tab === 'expenses' && <>{entryForm('expense')}<Card><Table head={['Date', 'Category', 'Paid from', 'Note', 'Amount', '']} empty="No expenses in this range">{[...exp].sort((a, b) => b.at.localeCompare(a.at)).map(e => <tr key={e.id}><Td>{d(e.at)}</Td><Td>{e.category}</Td><Td>{e.mode === 'bank' ? 'Bank' : 'Cash'}</Td><Td className="text-muted">{e.note}</Td><Td className="num font-medium">{inr(e.amount)}</Td>
       <Td>{!ro && <button aria-label="Delete expense" className="p-1.5 text-muted hover:text-danger" onClick={() => api.deleteExpense(e.id)}><Trash2 size={15} /></button>}</Td></tr>)}</Table></Card></>}
     {tab === 'ledger' && <Card>
-      <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 border-b border-border p-4 sm:grid-cols-3">
         <Field label="Ledger of"><Select value={party.kind} onChange={e => { const k = e.target.value as 'customer' | 'supplier'; setParty({ kind: k, id: (k === 'customer' ? db.customers.find(c => c.balance > 0) || db.customers[0] : db.suppliers[0])?.id || '' }) }}><option value="supplier">Supplier</option><option value="customer">Customer</option></Select></Field>
         <Field label={party.kind === 'customer' ? 'Customer' : 'Supplier'}><Select value={party.id} onChange={e => setParty({ ...party, id: e.target.value })}>{(party.kind === 'customer' ? db.customers : db.suppliers).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></Field>
         <div className="self-end pb-2 text-sm">Balance: <b className="num text-danger">{inr(ledger[ledger.length - 1]?.balance || 0)}</b> <span className="text-muted">{party.kind === 'customer' ? 'they owe us' : 'we owe them'}</span></div>
@@ -77,7 +77,7 @@ export default function Accounts() {
       <Table head={['Date', 'Details', 'Ref', 'Debit', 'Credit', 'Balance']} empty="No entries for this party">{ledger.map((r, i) => <tr key={i}><Td>{d(r.at)}</Td><Td>{r.text}</Td><Td className="text-xs">{r.ref}</Td><Td className="num">{r.debit ? inr(r.debit) : ''}</Td><Td className="num">{r.credit ? inr(r.credit) : ''}</Td><Td className="num font-medium">{inr(r.balance)}</Td></tr>)}</Table>
     </Card>}
     <Modal open={!!pay} onClose={() => setPay(null)} title={`Pay ${db.suppliers.find(s => s.id === pay?.id)?.name}`} footer={<><Button onClick={() => setPay(null)}>Cancel</Button><Button variant="primary" onClick={() => { const n = +(pay?.amount || 0); if (!(n > 0)) return toast.err('Enter an amount'); api.paySupplier({ supplierId: pay!.id, amount: n, mode: pay!.mode, note: pay!.note, at: new Date().toISOString() }); toast.ok(`Paid ${inr(n)}`); setPay(null) }}>Save payment</Button></>}>
-      {pay && <div className="grid gap-3 sm:grid-cols-2"><Field label="Amount (₹)"><Input type="number" value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} /></Field>
+      {pay && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><Field label="Amount (₹)"><Input type="number" value={pay.amount} onChange={e => setPay({ ...pay, amount: e.target.value })} /></Field>
         <Field label="Paid from"><Select value={pay.mode} onChange={e => setPay({ ...pay, mode: e.target.value as AcctMode })}><option value="bank">Bank / UPI</option><option value="cash">Cash</option></Select></Field>
         <Field label="Note (cheque / UTR no.)" className="sm:col-span-2"><Input value={pay.note} onChange={e => setPay({ ...pay, note: e.target.value })} /></Field></div>}
     </Modal>

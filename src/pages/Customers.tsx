@@ -34,7 +34,7 @@ export default function Customers() {
         if (db.customers.some(c => c.mobile === edit.mobile && c.id !== edit.id)) return alertBad('This mobile is already saved')
         api.upsertCustomer(edit as Customer); setEdit(null)
       }}>Save</Button></>}>
-      {edit && <div className="grid gap-3 sm:grid-cols-2">
+      {edit && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Name"><Input value={edit.name || ''} onChange={e => setEdit({ ...edit, name: e.target.value })} /></Field>
         <Field label="Mobile (10 digits)"><Input inputMode="tel" value={edit.mobile || ''} onChange={e => setEdit({ ...edit, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) })} /></Field>
         <Field label="City"><Input value={edit.city || ''} onChange={e => setEdit({ ...edit, city: e.target.value })} /></Field>

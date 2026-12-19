@@ -21,7 +21,7 @@ export default function Offers() {
         <Td><button onClick={() => api.saveOffer({ ...o, active: !o.active })}>{o.active ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>}</button></Td>
         <Td><div className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => setE(o)}>Edit</Button><Button size="sm" variant="ghost" aria-label="Delete" onClick={() => api.deleteOffer(o.id)}><Trash2 size={14} /></Button></div></Td></tr>)}</Table></Card>
     <Modal open={!!e} onClose={() => setE(null)} title="Offer" footer={<><Button onClick={() => setE(null)}>Cancel</Button><Button variant="primary" onClick={() => { if (!e?.name.trim()) return toast.err('Name the offer'); api.saveOffer({ ...e, couponCode: e.couponCode.trim().toUpperCase() }); setE(null) }}>Save offer</Button></>}>
-      {e && <div className="grid gap-3 sm:grid-cols-2">
+      {e && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Name (shown on bill)" className="sm:col-span-2"><Input value={e.name} onChange={x => setE({ ...e, name: x.target.value })} placeholder="e.g. Pongal 15% off silks" /></Field>
         <Field label="Type"><Select value={e.type} onChange={x => setE({ ...e, type: x.target.value as Offer['type'] })}><option value="percent">Percent off</option><option value="bxgy">Buy X get Y free</option><option value="flat">Flat ₹ off above amount</option></Select></Field>
         <Field label="Category"><Select value={e.category} onChange={x => setE({ ...e, category: x.target.value })}><option value="">Everything</option>{cats.map(c => <option key={c}>{c}</option>)}</Select></Field>

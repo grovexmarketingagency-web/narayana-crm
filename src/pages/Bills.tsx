@@ -22,7 +22,7 @@ export default function Bills() {
   return <>
     <PageHeader title="Bills" sub={`${list.length} bills · ${inr(total)}`} actions={<Button onClick={() => downloadCSV(`bills-${localToday()}.csv`, [['Bill', 'Date', 'Customer', 'Mobile', 'Items', 'Taxable', 'GST', 'Total', 'Payment', 'Status'], ...list.map(b => { const c = db.customers.find(x => x.id === b.customerId); return [b.no, dt(b.at), c?.name || '', c?.mobile || '', b.lines.length, b.taxable, b.tax, b.total, b.payments.map(p => `${p.mode}:${p.amount}`).join(' '), b.status] })])}><Download size={16} />Export</Button>} />
     <Card>
-      <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 border-b border-border p-4 sm:grid-cols-4">
         <Field label="Search"><Input value={q} onChange={e => setQ(e.target.value)} placeholder="Bill no, name or mobile" /></Field>
         <Field label="From"><Input type="date" value={from} onChange={e => setFrom(e.target.value)} /></Field>
         <Field label="To"><Input type="date" value={to} onChange={e => setTo(e.target.value)} /></Field>

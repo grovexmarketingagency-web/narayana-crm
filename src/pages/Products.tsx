@@ -50,7 +50,7 @@ export default function Products() {
       {db.products.some(p => p.id === edit.p.id) && <Button variant="ghost" className="mr-auto text-danger" onClick={() => { api.deleteProduct(edit.p.id); setEdit(null) }}><Trash2 size={16} />Delete</Button>}
       <Button onClick={() => setEdit(null)}>Cancel</Button>
       <Button variant="primary" onClick={() => { if (!edit.p.name.trim()) return toast.err('Give the product a name'); if (edit.vs.some(v => !(v.mrp > 0))) return toast.err('Every row needs a selling price'); api.saveProduct(edit.p, edit.vs); toast.ok('Product saved'); setEdit(null) }}>Save product</Button></>}>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Product name" className="sm:col-span-2"><Input value={edit.p.name} onChange={e => setEdit({ ...edit, p: { ...edit.p, name: e.target.value } })} placeholder="e.g. Soft Silk Saree" /></Field>
         <Field label="Brand"><Input list="brands" value={edit.p.brand || ''} onChange={e => setEdit({ ...edit, p: { ...edit.p, brand: e.target.value } })} /><datalist id="brands">{[...new Set(db.products.map(p => p.brand).filter(Boolean))].map(b => <option key={b} value={b} />)}</datalist></Field>
         <Field label="Supplier"><Select value={edit.p.supplierId || ''} onChange={e => setEdit({ ...edit, p: { ...edit.p, supplierId: e.target.value || undefined } })}><option value="">Not set</option>{db.suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
