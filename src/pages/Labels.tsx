@@ -32,7 +32,10 @@ function usePref(key: string, def: number): [number, (n: number) => void] {
   return [v, (n: number) => { setV(n); try { localStorage.setItem('labels.' + key, String(n)) } catch { /* private window */ } }]
 }
 
-const inChromeOnWindows = typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent) && !/Edg\//.test(navigator.userAgent)
+// Edge says so in its user agent ("Edg/") and in its brand list; installed Edge apps too
+const isEdge = typeof navigator !== 'undefined' && (/Edg(e|A|iOS)?\//.test(navigator.userAgent) ||
+  !!(navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands?.some(b => /Edge/i.test(b.brand)))
+const inChromeOnWindows = typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent) && !isEdge
 
 export default function Labels() {
   const { db } = useStore()
@@ -75,7 +78,7 @@ export default function Labels() {
   return <>
     <PageHeader title="Barcode labels" sub={pur ? `Labels for purchase ${pur.no}: one per piece received` : 'Print one label or a whole batch. Scanning it at the counter adds the exact size and colour.'}
       actions={<><Button variant="ghost" onClick={() => setHelp(!help)} aria-expanded={help}><HelpCircle size={16} />Labels going to the bill printer?</Button>
-        {inChromeOnWindows && <a href={`microsoft-edge:${location.origin}/?printer=labels#${currentRoute()}`} title="Opens this screen in Microsoft Edge, which shows a print box so you can choose the TSC label printer. Chrome on this computer prints everything on the bill printer."
+        {inChromeOnWindows && role !== 'labels' && <a href={`microsoft-edge:${location.origin}/?printer=labels#${currentRoute()}`} title="Opens this screen in Microsoft Edge, which shows a print box so you can choose the TSC label printer. Chrome on this computer prints everything on the bill printer."
           className="inline-flex h-10 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-on-accent hover:bg-accent-strong"><ExternalLink size={16} />Print labels in Edge</a>}
         <Button disabled={!labels.length || pdfBusy} onClick={pdf} title="Save the labels as a PDF and print it from Microsoft Edge on the label printer. Works even when Chrome prints everything on the bill printer."><FileDown size={16} />{pdfBusy ? 'Making PDF…' : 'PDF for label printer'}</Button>
         <Button variant="primary" disabled={!labels.length} onClick={() => { if (!printPage(toast.err, 'label')) setHelp(true) }}><Printer size={16} />Print {labels.length} label{labels.length === 1 ? '' : 's'}</Button></>} />
@@ -83,7 +86,8 @@ export default function Labels() {
       <p className="font-medium">This window prints only bills (to the bill printer). Labels will not print from here.</p>
       <p className="mt-1">Press <b>PDF for label printer</b> and print the file from Microsoft Edge on the TSC, or open the <b>Narayana Labels</b> shortcut on the desktop. ബാർകോഡ് print-ന് desktop-ലെ "Narayana Labels" തുറക്കുക.</p>
     </div>}
-    {(help || role === 'both') && <div className="no-print mb-4 rounded-lg border border-gold/40 bg-gold/10 p-4 text-sm leading-relaxed">
+    {isEdge && <p className="no-print mb-4 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">In the print box: Printer <b>TSC</b>, Margins <b>None</b>, Scale <b>100</b> (not "Fit to page"), Headers and footers <b>off</b>. Edge remembers these. Labels shifted? Use "Move print sideways / up/down" below.</p>}
+    {(help || (role === 'both' && !isEdge)) && <div className="no-print mb-4 rounded-lg border border-gold/40 bg-gold/10 p-4 text-sm leading-relaxed">
       <p className="font-medium">{role === 'both' ? 'This window is not set up for a printer yet. If bills print here straight away with no print box, labels will also go to the bill printer.' : 'How the two printers work'}</p>
       <p className="mt-1">A browser window cannot choose a printer by itself, so the shop uses two desktop shortcuts, made once by <code>printer-shortcuts.bat</code>:</p>
       <ol className="mt-2 list-decimal space-y-1 pl-5">
